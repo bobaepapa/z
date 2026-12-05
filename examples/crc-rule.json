@@ -1,0 +1,1 @@
+{ "id": "reject-bad-crc", "input": "crc_invalid", "forbid": "dispatch" }

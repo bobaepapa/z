@@ -1,0 +1,10 @@
+{
+  "states": ["receive", "check", "dispatch", "reject"],
+  "inputs": ["crc_valid", "crc_invalid"],
+  "start": "receive",
+  "transitions": [
+    { "from": "receive", "to": "check" },
+    { "from": "check", "when": "crc_valid", "to": "dispatch" },
+    { "from": "check", "when": "crc_invalid", "to": "reject" }
+  ]
+}
