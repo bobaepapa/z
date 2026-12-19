@@ -2,16 +2,28 @@
 
 작성자와 수정자가 AI 에이전트인 프로그래밍 언어를 개발한다. 에이전트의 작업 비용과 생성된 프로그램의 실행 성능을 기준으로 설계한다. [취지와 설계 목표](docs/design.md)
 
+## 첫 Z 프로그램
+
+Node.js 26에서 저장소 루트의 CLI로 [CRC16 그래프](crc16.z)를 실행한다.
+
+```sh
+./z check crc16.z
+./z get crc16.z step.poly
+./z run crc16.z 010300000002
+```
+
+마지막 명령은 `0x0BC4`를 출력한다. [그래프 형식과 수정 방법](docs/design.md#z-v01)
+
 ## Z v0.1 · 통신 로그 분석기
 
 첫 목표는 Linux CLI에서 Modbus RTU 읽기 요청과 응답을 분석하는 것이다. Node.js 26에서 다음 명령으로 TypeScript 기준 구현을 실행한다.
 
 ```sh
 node analyze.mts examples/sample.log
-node --test test.mjs analyze.test.mjs
+node --test test.mjs analyze.test.mjs z.test.mjs
 ```
 
-다음 작업은 [Z의 그래프 구조와 타입을 설계하고 CRC 계산을 실행하는 것](docs/design.md#z-v01)이다. 이후 Z로 같은 로그를 처리해 [합격 조건과 측정 기준](docs/analyzer.md)을 만족하는지 확인한다.
+다음 작업은 합성 로그에서 프레임을 추출해 Z로 CRC 오류를 찾는 것이다. 이후 [합격 조건과 측정 기준](docs/analyzer.md)에 따라 두 구현을 비교한다.
 
 ## 사전 실험 · 상태 전이 검사기
 
