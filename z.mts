@@ -147,10 +147,16 @@ function compile(program: Block) {
 }
 
 async function cli(args: string[]) {
-  const arity = new Map([['check', 2], ['run', 3], ['get', 3], ['set', 4], ['analyze', 3]]);
+  const arity = new Map([['check', 2], ['run', 3], ['get', 3], ['set', 4], ['analyze', 3], ['build', 4]]);
   const [command, path, arg, replacement] = args;
-  if (!path || args.length !== arity.get(command)) {
-    throw Error('Usage: z run file hex | analyze file log | check file | get file block.node | set file block.node instruction');
+  if (!path || args.length !== arity.get(command) || (command === 'build' && arg !== '-o')) {
+    throw Error('Usage: z build file -o output | run file hex | analyze file log | check file | get file block.node | set file block.node instruction');
+  }
+  if (command === 'build') {
+    const { build } = await import('./native.mts');
+    const program = readProgram(path);
+    build(path, replacement, program, compile(program).types);
+    return;
   }
   if (command === 'analyze') {
     const { analyze } = await import('./analyze.mts');

@@ -69,3 +69,33 @@ test('node edits are checked before replacing the file', t => {
     { id: 'main.seed', type: 'u16', instruction: ['u16', 0] });
   assert.equal(z('run', file, '').stdout.trim(), '0x0000');
 });
+
+test('native output matches the interpreter and runs without Node or the graph', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'z-native-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const graph = join(dir, 'input.z');
+  const binary = join(dir, 'native program');
+  copyFileSync(join(import.meta.dirname, 'crc16.z'), graph);
+  const build = z('build', graph, '-o', binary);
+  assert.equal(build.status, 0, build.stderr);
+  assert.equal(build.stderr, '');
+  rmSync(graph);
+  function run(hex) {
+    return spawnSync(binary, [hex], { cwd: dir, env: { PATH: '' }, encoding: 'utf8' });
+  }
+  for (const hex of ['', '010300000002', '010300000002c40b', '313233343536373839', '80ff00']) {
+    const native = run(hex);
+    assert.equal(native.status, 0, native.stderr);
+    assert.equal(native.stdout, z('run', 'crc16.z', hex).stdout);
+  }
+  for (const hex of ['123', 'zz']) assert.equal(run(hex).status, 2);
+
+  copyFileSync(join(import.meta.dirname, 'crc16.z'), graph);
+  assert.equal(z('set', graph, 'step.poly', '["u16",32773]').status, 0);
+  assert.equal(z('build', graph, '-o', binary).status, 0);
+  const changed = run('010300000002');
+  assert.notEqual(changed.stdout.trim(), '0x0BC4');
+  assert.equal(changed.stdout, z('run', graph, '010300000002').stdout);
+  assert.equal(z('build', graph, '-o', graph).status, 2);
+  assert.equal(z('check', graph).status, 0);
+});
