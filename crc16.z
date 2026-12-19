@@ -1,0 +1,17 @@
+{
+  "main": {
+    "seed": ["u16", 65535],
+    "result": ["fold", "input", "seed", "update"]
+  },
+  "update": {
+    "mixed": ["xor", "acc", "byte"],
+    "result": ["repeat", 8, "mixed", "step"]
+  },
+  "step": {
+    "poly": ["u16", 40961],
+    "odd": ["lsb", "acc"],
+    "shifted": ["shr", "acc", 1],
+    "feedback": ["xor", "shifted", "poly"],
+    "result": ["select", "odd", "feedback", "shifted"]
+  }
+}

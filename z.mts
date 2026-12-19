@@ -1,0 +1,202 @@
+import {
+  closeSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
+} from 'node:fs';
+
+type Kind = 'bytes' | 'u16' | 'bool';
+type Block = Record<string, unknown>;
+type Value = number | boolean | Buffer;
+type Frame = { input?: Buffer; acc?: number; byte?: number };
+type Expression = { type: Kind; evaluate: (frame: Frame) => Value };
+
+function object(value: unknown): value is Block {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function fail(id: string, reason: string): never {
+  throw Error(id + ': ' + reason);
+}
+
+function compile(program: Block) {
+  const blocks = new Map<string, 'main' | 'fold' | 'repeat'>();
+  const types = new Map<string, Kind>();
+
+  function block(name: string, mode: 'main' | 'fold' | 'repeat'): Expression {
+    const value = program[name];
+    if (!Object.hasOwn(program, name) || !object(value)) fail(name, 'expected block');
+    const nodes: Block = value;
+    if (blocks.has(name)) fail(name, 'recursive or shared loop body');
+    blocks.set(name, mode);
+    const expressions = new Map<string, Expression>();
+    const visiting = new Set<string>();
+    if (mode === 'main') {
+      expressions.set('input', { type: 'bytes', evaluate: frame => frame.input! });
+    } else {
+      expressions.set('acc', { type: 'u16', evaluate: frame => frame.acc! });
+      if (mode === 'fold') expressions.set('byte', { type: 'u16', evaluate: frame => frame.byte! });
+    }
+    for (const key of Object.keys(nodes)) {
+      if (!/^[a-zA-Z_]\w*$/.test(key) || expressions.has(key)) fail(name + '.' + key, 'invalid node ID');
+    }
+
+    function resolve(key: string): Expression {
+      const known = expressions.get(key);
+      if (known) return known;
+      const id = name + '.' + key;
+      if (visiting.has(key)) fail(id, 'cycle');
+      visiting.add(key);
+      const node = nodes[key];
+      if (!Array.isArray(node)) fail(id, 'expected instruction');
+      const [op, a, b, c] = node;
+      const argumentCount = node.length - 1;
+      function arity(count: number) {
+        if (argumentCount !== count) fail(id, 'expected ' + count + ' arguments');
+      }
+      function integer(value: unknown, max: number): number {
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value > max) {
+          fail(id, 'expected integer 0..' + max);
+        }
+        return value;
+      }
+      function ref(value: unknown, expected: Kind) {
+        if (typeof value !== 'string' || (!expressions.has(value) && !Object.hasOwn(nodes, value))) {
+          fail(id, 'unknown reference ' + String(value));
+        }
+        const expr = resolve(value);
+        if (expr.type !== expected) fail(id, value + ' must be ' + expected);
+        return expr.evaluate;
+      }
+      let type: Kind = 'u16';
+      let evaluate: Expression['evaluate'];
+      switch (op) {
+        case 'u16': {
+          arity(1);
+          const value = integer(a, 65535);
+          evaluate = () => value;
+          break;
+        }
+        case 'xor': {
+          arity(2);
+          const left = ref(a, 'u16');
+          const right = ref(b, 'u16');
+          evaluate = frame => Number(left(frame)) ^ Number(right(frame));
+          break;
+        }
+        case 'shr': {
+          arity(2);
+          const value = ref(a, 'u16');
+          const shift = integer(b, 15);
+          evaluate = frame => Number(value(frame)) >>> shift;
+          break;
+        }
+        case 'lsb': {
+          arity(1);
+          const value = ref(a, 'u16');
+          type = 'bool';
+          evaluate = frame => (Number(value(frame)) & 1) === 1;
+          break;
+        }
+        case 'select': {
+          arity(3);
+          const condition = ref(a, 'bool');
+          const yes = ref(b, 'u16');
+          const no = ref(c, 'u16');
+          evaluate = frame => condition(frame) ? yes(frame) : no(frame);
+          break;
+        }
+        case 'fold':
+        case 'repeat': {
+          arity(3);
+          const bytes = op === 'fold' ? ref(a, 'bytes') : undefined;
+          const count = bytes ? 0 : integer(a, 65535);
+          const seed = ref(b, 'u16');
+          if (typeof c !== 'string' || !/^[a-zA-Z_]\w*$/.test(c)) fail(id, 'expected body ID');
+          const body = block(c, op);
+          evaluate = frame => {
+            let acc = Number(seed(frame));
+            const data = bytes?.(frame) as Buffer | undefined;
+            const length = data?.length ?? count;
+            for (let i = 0; i < length; i++) {
+              acc = Number(body.evaluate({ acc, byte: data?.[i] }));
+            }
+            return acc;
+          };
+          break;
+        }
+        default: fail(id, 'unknown operation');
+      }
+      visiting.delete(key);
+      types.set(id, type);
+      const expression = { type, evaluate };
+      expressions.set(key, expression);
+      return expression;
+    }
+
+    const result = resolve('result');
+    if (result.type !== 'u16') fail(name + '.result', 'expected u16');
+    for (const key of Object.keys(nodes)) {
+      if (!expressions.has(key)) fail(name + '.' + key, 'unused node');
+    }
+    return result;
+  }
+
+  const main = block('main', 'main');
+  for (const name of Object.keys(program)) {
+    if (!blocks.has(name)) fail(name, 'unused block');
+  }
+  return { main, types };
+}
+
+function cli(args: string[]) {
+  const arity = new Map([['check', 2], ['run', 3], ['get', 3], ['set', 4]]);
+  const [command, path, arg, replacement] = args;
+  if (!path || args.length !== arity.get(command)) {
+    throw Error('Usage: z run file hex | check file | get file block.node | set file block.node instruction');
+  }
+  if (command === 'set') {
+    const target = realpathSync(path);
+    const lock = target + '.lock';
+    const fd = openSync(lock, 'wx', statSync(target).mode);
+    try {
+      execute(command, target, arg, replacement, fd);
+      renameSync(lock, target);
+    } catch (error) {
+      unlinkSync(lock);
+      throw error;
+    } finally {
+      closeSync(fd);
+    }
+    return;
+  }
+  execute(command, path, arg);
+}
+
+function execute(command: string, path: string, arg: string, replacement = '', fd?: number) {
+  const program: unknown = JSON.parse(readFileSync(path, 'utf8'));
+  if (!object(program)) throw Error('Expected program object');
+  if (command === 'get' || command === 'set') {
+    const [name, key] = arg.split('.');
+    const nodes = program[name];
+    if (arg !== name + '.' + key || !object(nodes) || !Object.hasOwn(nodes, key)) fail(arg, 'unknown node');
+    if (command === 'get') {
+      const { types } = compile(program);
+      console.log(JSON.stringify({ id: arg, type: types.get(arg), instruction: nodes[key] }));
+      return;
+    }
+    nodes[key] = JSON.parse(replacement);
+    compile(program);
+    writeFileSync(fd!, JSON.stringify(program, null, 2) + '\n');
+    return;
+  }
+  const { main } = compile(program);
+  if (command === 'check') return;
+  if (!/^(?:[0-9a-f]{2})*$/i.test(arg)) throw Error('Expected hexadecimal byte pairs');
+  const result = main.evaluate({ input: Buffer.from(arg, 'hex') });
+  console.log('0x' + Number(result).toString(16).toUpperCase().padStart(4, '0'));
+}
+
+try {
+  cli(process.argv.slice(2));
+} catch (error) {
+  console.error(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+  process.exitCode = 2;
+}
