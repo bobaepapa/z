@@ -40,7 +40,9 @@ async function analyze(path: string) {
     if (!line.startsWith('watch ')) continue;
     const record = /^watch (\d+)ms (CH\d+)\/(slot\d+) (TX|RX) len=(\d+)\s+(.+)$/.exec(line);
     if (!record) {
-      pending.clear();
+      const channel = /^watch (?:\d+ms )?(CH\d+)\b/.exec(line);
+      if (channel) pending.delete(channel[1]);
+      else pending.clear();
       counts.malformed++;
       continue;
     }
@@ -50,9 +52,12 @@ async function analyze(path: string) {
     const request = pending.get(channel);
     const paired = request && request.slot === slot && time >= request.time;
     if (direction === 'RX' && length === '0' && data === '(무응답)') {
-      if (paired) counts.timeouts++;
-      else counts.unmatched++;
-      pending.delete(channel);
+      if (paired) {
+        counts.timeouts++;
+        pending.delete(channel);
+      } else {
+        counts.unmatched++;
+      }
       continue;
     }
     if (!/^[\da-f]{2}( [\da-f]{2})*$/i.test(data) || data.length !== Number(length) * 3 - 1 ||

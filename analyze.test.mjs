@@ -45,6 +45,23 @@ test('a gap, poll boundary or EOF cannot establish a timeout', () => {
   assert.equal(report.timeouts, 0);
 });
 
+test('silence on another slot leaves the original request pending', () => {
+  const { report } = run([tx, 'watch 110ms CH1/slot2 RX len=0  (무응답)', rx].join('\n'));
+  assert.equal(report.responses, 1);
+  assert.equal(report.averageMs, 30);
+  assert.equal(report.unmatched, 1);
+  assert.equal(report.timeouts, 0);
+});
+
+test('a truncated record only interrupts its own channel', () => {
+  const { report } = run([tx, tx.replace('CH1', 'CH2'), 'watch 110ms CH2/slot1 RX len=7',
+    rx, rx.replace('CH1', 'CH2')].join('\n'));
+  assert.equal(report.responses, 1);
+  assert.equal(report.averageMs, 30);
+  assert.equal(report.malformed, 1);
+  assert.equal(report.unresolved, 1);
+});
+
 test('interleaved channels keep separate pending requests', () => {
   const { report } = run([tx, tx.replace('CH1', 'CH2'), foreign,
     rx.replace('CH1', 'CH2'), rx].join('\n'));
