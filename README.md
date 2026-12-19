@@ -20,10 +20,13 @@ Node.js 26에서 저장소 루트의 CLI로 [CRC16 그래프](crc16.z)를 실행
 
 ```sh
 node analyze.mts examples/sample.log
+./z analyze crc16.z examples/sample.log
 node --test test.mjs analyze.test.mjs z.test.mjs
 ```
 
-다음 작업은 합성 로그에서 프레임을 추출해 Z로 CRC 오류를 찾는 것이다. 이후 [합격 조건과 측정 기준](docs/analyzer.md)에 따라 두 구현을 비교한다.
+`./z analyze`는 TypeScript로 로그를 읽고, 길이와 형식이 맞는 TX·RX 프레임마다 CRC 두 바이트까지 포함해 Z 그래프에 넘긴다. 그래프는 한 번만 읽으며 반환값이 0이면 CRC가 맞다. 합성 로그에서는 8번째 줄에 `line 8: CRC CH1/slot1 RX`가 출력된다.
+
+요청과 응답을 짝짓고 통계를 계산하는 부분은 두 명령이 공유한다. 다음 작업은 이 부분을 Z로 옮겨 [합격 조건과 측정 기준](docs/analyzer.md)에 따라 비교하는 것이다.
 
 ## 사전 실험 · 상태 전이 검사기
 
