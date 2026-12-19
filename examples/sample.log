@@ -1,0 +1,13 @@
+watch 100ms CH1/slot1 TX len=8 01 03 00 00 00 02 C4 0B
+watch 110ms CH1/slot1 RX len=7 02 04 02 00 10 FC FC
+watch 130ms CH1/slot1 RX len=9 01 03 04 00 00 00 01 3B F3
+watch CH1/slot1 POLL ESP_OK
+watch 200ms CH1/slot2 TX len=8 02 04 00 10 00 01 30 3C
+watch 250ms CH1/slot2 RX len=7 02 04 02 00 10 FC FC
+watch 300ms CH1/slot1 TX len=8 01 03 00 00 00 02 C4 0B
+watch 345ms CH1/slot1 RX len=9 01 03 04 01 00 00 01 3B F3
+watch 400ms CH1/slot2 TX len=8 02 04 00 10 00 01 30 3C
+watch 1400ms CH1/slot2 RX len=0  (무응답)
+watch 1500ms CH1/slot1 TX len=8 01 03 00 00 00 02 C4 0B
+watch: dropped=2
+watch 1550ms CH1/slot1 RX len=9 01 03 04 00
