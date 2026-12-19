@@ -146,11 +146,18 @@ function compile(program: Block) {
   return { main, types };
 }
 
-function cli(args: string[]) {
-  const arity = new Map([['check', 2], ['run', 3], ['get', 3], ['set', 4]]);
+async function cli(args: string[]) {
+  const arity = new Map([['check', 2], ['run', 3], ['get', 3], ['set', 4], ['analyze', 3]]);
   const [command, path, arg, replacement] = args;
   if (!path || args.length !== arity.get(command)) {
-    throw Error('Usage: z run file hex | check file | get file block.node | set file block.node instruction');
+    throw Error('Usage: z run file hex | analyze file log | check file | get file block.node | set file block.node instruction');
+  }
+  if (command === 'analyze') {
+    const { analyze } = await import('./analyze.mts');
+    const { main } = compile(readProgram(path));
+    const report = await analyze(arg, input => main.evaluate({ input }) === 0);
+    console.log(JSON.stringify(report));
+    return;
   }
   if (command === 'set') {
     const target = realpathSync(path);
@@ -170,9 +177,14 @@ function cli(args: string[]) {
   execute(command, path, arg);
 }
 
-function execute(command: string, path: string, arg: string, replacement = '', fd?: number) {
+function readProgram(path: string) {
   const program: unknown = JSON.parse(readFileSync(path, 'utf8'));
   if (!object(program)) throw Error('Expected program object');
+  return program;
+}
+
+function execute(command: string, path: string, arg: string, replacement = '', fd?: number) {
+  const program = readProgram(path);
   if (command === 'get' || command === 'set') {
     const [name, key] = arg.split('.');
     const nodes = program[name];
@@ -195,7 +207,7 @@ function execute(command: string, path: string, arg: string, replacement = '', f
 }
 
 try {
-  cli(process.argv.slice(2));
+  await cli(process.argv.slice(2));
 } catch (error) {
   console.error(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
   process.exitCode = 2;

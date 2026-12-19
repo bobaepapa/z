@@ -20,6 +20,28 @@ test('CRC graph handles empty input, sample request, check string and complete f
   }
 });
 
+test('watch analysis matches the reference and uses the selected graph', t => {
+  const log = 'examples/sample.log';
+  const reference = spawnSync(process.execPath, ['analyze.mts', log], {
+    cwd: import.meta.dirname, encoding: 'utf8',
+  });
+  const result = z('analyze', 'crc16.z', log);
+  assert.equal(reference.status, 0, reference.stderr);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout, reference.stdout);
+  assert.equal(result.stderr, 'line 8: CRC CH1/slot1 RX\n');
+  assert.equal(result.stderr, reference.stderr);
+
+  const dir = mkdtempSync(join(tmpdir(), 'z-watch-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, 'changed.z');
+  copyFileSync(join(import.meta.dirname, 'crc16.z'), file);
+  assert.equal(z('set', file, 'main.seed', '["u16",0]').status, 0);
+  const changed = z('analyze', file, log);
+  assert.equal(changed.status, 0, changed.stderr);
+  assert.equal(JSON.parse(changed.stdout).crcErrors, 9);
+});
+
 test('invalid hex is rejected before evaluation', () => {
   for (const input of ['123', 'aaZZ']) assert.equal(z('run', 'crc16.z', input).status, 2);
 });

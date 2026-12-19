@@ -14,7 +14,7 @@ function validCrc(frame: Buffer) {
   return crc === 0;
 }
 
-async function analyze(path: string) {
+export async function analyze(path: string, checkCrc: (frame: Buffer) => boolean) {
   const pending = new Map<string, Request>();
   const counts = {
     requests: 0, responses: 0, exceptions: 0, timeouts: 0,
@@ -67,7 +67,7 @@ async function analyze(path: string) {
     }
     const frame = Buffer.from(data.replaceAll(' ', ''), 'hex');
     const [unit, fn] = frame;
-    if (!validCrc(frame)) {
+    if (!checkCrc(frame)) {
       counts.crcErrors++;
       console.error(`line ${lineNumber}: CRC ${channel}/${slot} ${direction}`);
       continue;
@@ -112,10 +112,12 @@ async function analyze(path: string) {
   };
 }
 
-try {
-  if (process.argv.length !== 3) throw Error('Usage: node analyze.mts <watch.log>');
-  console.log(JSON.stringify(await analyze(process.argv[2])));
-} catch (error) {
-  console.error(error instanceof Error ? error.message : String(error));
-  process.exitCode = 2;
+if (import.meta.main) {
+  try {
+    if (process.argv.length !== 3) throw Error('Usage: node analyze.mts <watch.log>');
+    console.log(JSON.stringify(await analyze(process.argv[2], validCrc)));
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 2;
+  }
 }
