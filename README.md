@@ -11,7 +11,7 @@ node analyze.mts examples/sample.log
 node --test test.mjs analyze.test.mjs
 ```
 
-다음 작업은 Z로 같은 로그를 처리해 [합격 조건과 측정 기준](docs/analyzer.md)을 만족하는지 확인하는 것이다.
+다음 작업은 [Z의 그래프 구조와 타입을 설계하고 CRC 계산을 실행하는 것](docs/design.md#z-v01)이다. 이후 Z로 같은 로그를 처리해 [합격 조건과 측정 기준](docs/analyzer.md)을 만족하는지 확인한다.
 
 ## 사전 실험 · 상태 전이 검사기
 
