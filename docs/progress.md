@@ -88,7 +88,13 @@ The alpha passed on macOS ARM64 and [Ubuntu 24.04 CI](https://github.com/bobaepa
 
 ## Roadmap for review / 검토할 개발 계획
 
-**1. Proposed v0.2 experiment — editing cost / v0.2 후보 — 수정 비용 비교**
+**1. Editable language / 수정할 수 있는 언어**
+
+Add keyed tables and commands that add, remove and edit every part of a program by ID. The current stream format cannot store or report values by device address, so running the experiment first would measure compiler work. This stage is done when the statistics below can be written in `analyzer.z` alone.
+
+키별로 값을 저장하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만든다. 현재 스트림 형식으로는 장비 주소별 값을 저장하거나 출력할 수 없어서, 비교 실험을 먼저 하면 컴파일러 개발 비용을 재게 된다. 아래 통계를 `analyzer.z`만 고쳐서 만들 수 있으면 완료다.
+
+**2. Editing cost experiment / 수정 비용 비교**
 
 Add statistics by channel and device address. Merge slots with the same address within a channel, keep channels separate and preserve global totals. Prepare hidden tests first. Give independent sessions the same requirement, model, tool access and time budget. Start from the same tag. Record input/output tokens, retries, elapsed time, missed cases and changes to the compiler or runtime. Include tooling work in the cost. Repeat with reversed order and compare only correct outputs.
 
@@ -98,15 +104,15 @@ Add statistics by channel and device address. Merge slots with the same address 
 
 도구 수정에 비용이 집중되면 부족한 언어 기능을 먼저 검토한다. 그래프 편집 비용이 크면 노드 단위 수정과 파일 전체 수정을 비교한다. 최초 구현의 토큰 기록은 없다.
 
-**2. Systems programming / 시스템 프로그래밍** — Replay sanitized field captures locally, benchmark Linux and test long-running input with bounded memory. Compare error locations and request outcomes against independently labeled cases.
+**3. Systems programming / 시스템 프로그래밍** — Replay sanitized field captures locally, benchmark Linux and test long-running input with bounded memory. Compare error locations and request outcomes against independently labeled cases.
 
 민감한 정보를 제거한 실장비 로그를 로컬에서 재생하고 Linux 성능과 장시간 입력 시 메모리 사용량을 측정한다. 별도로 판정한 오류 위치와 요청 결과를 대조한다.
 
-**3. Backend development / 백엔드 개발** — Prototype a live monitoring service that reuses the same rules. Compare replay and live results, then evaluate reconnects, backpressure and per-device state cleanup.
+**4. Backend development / 백엔드 개발** — Prototype a live monitoring service that reuses the same rules. Compare replay and live results, then evaluate reconnects, backpressure and per-device state cleanup.
 
 같은 규칙을 사용하는 실시간 모니터링 서비스를 시범 구현한다. 파일 재생 결과와 실시간 결과가 일치하는지 확인하고 재연결, 처리량 초과, 장비별 상태 정리를 검토한다.
 
-**4. Compiler independence / 컴파일러 독립** — Identify which parts of the TypeScript compiler Z can express, then test a self-hosted build. Evaluate a dedicated machine-code backend separately.
+**5. Compiler independence / 컴파일러 독립** — Identify which parts of the TypeScript compiler Z can express, then test a self-hosted build. Evaluate a dedicated machine-code backend separately.
 
 현재 TypeScript 컴파일러 중 Z로 표현할 수 있는 부분부터 파악하고 Z로 컴파일러 자체를 빌드하는 실험을 한다. 자체 기계어 생성 backend는 별도로 검토한다.
 

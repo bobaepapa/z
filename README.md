@@ -1,105 +1,117 @@
-# Z: A language experiment for AI agents · AI 에이전트를 위한 프로그래밍 언어 실험
+# Z
 
-[Alpha status, Claude Code verification and roadmap · 진행 상황, Claude Code 검증과 개발 계획](docs/progress.md)
+**A programming language written and edited by AI agents, not by hand.**
+(AI 에이전트가 작성하고 수정하는 프로그래밍 언어)
 
-Z explores how AI agents can write and change programs by editing a typed graph. We measure both the cost of making a change and the performance of the resulting program. [Design goals](docs/design.md)
+[![Linux](https://github.com/bobaepapa/z/actions/workflows/linux.yml/badge.svg)](https://github.com/bobaepapa/z/actions/workflows/linux.yml) · Alpha · [MIT](LICENSE)
 
-작성자와 수정자가 AI 에이전트인 프로그래밍 언어를 개발한다. 에이전트의 작업 비용과 생성된 프로그램의 실행 성능을 기준으로 설계한다. [취지와 설계 목표](docs/design.md)
+A Z program is a typed graph stored as JSON. An agent looks up one node by ID, changes it, and gets the edit checked before the file is saved. The same program compiles to a native binary.
 
-**Our first goal is to make Z a practical replacement for existing languages in systems programming and backend development.** We’re starting with a command-line log analyzer and plan to extend it into a service that monitors traffic in real time.
+## Why Z
 
-**1차 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Z로 대체할 수 있게 하는 것이다.** 먼저 CLI 로그 분석기를 만들고, 이를 실시간 통신 모니터링 서비스로 확장할 계획이다.
+Most languages are designed around people: syntax that is pleasant to type, and abstractions that save rewriting code by hand. If an agent does the writing, the costs change.
 
-## Run your first Z program · 첫 Z 프로그램
+| When people write code | When agents write code |
+|---|---|
+| Typing and remembering syntax is expensive | Reading and writing tokens is expensive |
+| One portable implementation saves effort | Generating one per target may be cheap |
+| Errors are explained in prose | Errors should name the exact node to fix |
 
-Run the [CRC16 graph](crc16.z) from the repository root with Node.js 26.
+Z tests whether a language designed for the right-hand column is actually better. **That is still an open question**, and the roadmap is built to answer it early.
 
-Node.js 26에서 저장소 루트의 CLI로 [CRC16 그래프](crc16.z)를 실행한다.
+## Goals
+
+The first goal is to replace existing languages with Z in two areas: **systems programming** and **backend development**.
+
+| Goal | How we measure it |
+|---|---|
+| Cheaper edits | Tokens, retries and time to finish one verified change |
+| Cheaper fixes | Whether an error gives the location and, where possible, a failing input |
+| Fast programs | Run time and peak memory on the real target |
+| Same behavior everywhere | One set of checks, run on every target |
+
+The aim is practical: replace existing languages early, one real workload at a time. Z starts with a single workload, compares it with an existing language, and expands only when the results justify it. The [roadmap](#roadmap) breaks this into milestones, each with a condition for moving on.
+
+## What works today
+
+| Part | Status |
+|---|---|
+| Graph editing | Read or replace an existing node by ID. Types, references and cycles are checked before saving. |
+| CRC-16 program | [crc16.z](crc16.z) runs in the interpreter or as a native binary built through LLVM IR. |
+| Log analyzer | [analyzer.z](analyzer.z) matches Modbus RTU requests with responses and reports errors and latency. |
+| Reference | [analyze.mts](analyze.mts) implements the same analyzer in TypeScript. Tests compare the two. |
+
+**Current limits**
+
+- `set` cannot add nodes or edit rules, state, totals or reports. Those changes mean editing the file.
+- Analyzer state is per channel and totals are per file. There are no tables keyed by other values.
+- The log parser is handwritten C, and the compiler is written in TypeScript.
+- Tests use synthetic logs. Field captures and Linux performance have not been measured.
+
+## Quick start
+
+Requires Node.js 26 and clang with C headers and a linker.
 
 ```sh
-./z check crc16.z
-./z get crc16.z step.poly
-./z run crc16.z 010300000002
-```
+git clone https://github.com/bobaepapa/z.git && cd z
 
-The last command prints `0x0BC4`. See the [graph format and editing examples](docs/design.md#z-v01).
-
-마지막 명령은 `0x0BC4`를 출력한다. [그래프 형식과 수정 방법](docs/design.md#z-v01)
-
-## Build a native executable · 네이티브 빌드
-
-Native builds and the full test suite require Node.js 26, clang with LLVM IR support, and the host C headers and linker.
-
-빌드와 전체 테스트에는 Node.js 26, LLVM IR을 읽을 수 있는 clang, 호스트용 C 헤더와 링커가 필요하다.
-
-```sh
-./z build crc16.z -o crc16
-./crc16 010300000002
-```
-
-The binary prints `0x0BC4` and runs on the host platform without Node.js or the source graph. Pass a sequence of hexadecimal byte pairs or an empty string. Invalid input returns exit code 2.
-
-실행 결과는 `0x0BC4`다. 생성한 파일은 빌드한 환경의 CPU와 OS를 대상으로 하며 실행할 때 Node.js나 원본 그래프가 필요 없다. 입력은 16진수 두 자리씩 이어 쓴 바이트열이다. 빈 문자열도 허용하며 잘못된 입력은 종료 코드 2를 반환한다.
-
-## Analyze a Modbus RTU capture · Z v0.1 · 통신 로그 분석기
-
-[analyzer.z](analyzer.z) matches Modbus RTU read requests to responses and reports errors and latency. All 24 tests and both native examples passed with Node.js 26.13.1 on macOS ARM64 (clang 23) and [Ubuntu 24.04](https://github.com/bobaepapa/z/actions/runs/51044547134) (clang 18).
-
-[analyzer.z](analyzer.z)는 Modbus RTU 읽기 요청과 응답을 짝짓고 오류와 지연 시간을 집계한다. macOS ARM64(clang 23)와 [Ubuntu 24.04](https://github.com/bobaepapa/z/actions/runs/51044547134)(clang 18)에서 Node.js 26.13.1로 테스트 24개와 네이티브 예제 두 개를 실행해 모두 통과했다.
-
-```sh
-./z run analyzer.z examples/sample.log
+# Run, then build a native binary
+./z run crc16.z 010300000002             # 0x0BC4
 ./z build analyzer.z -o analyzer
-./analyzer examples/sample.log
-```
+./analyzer examples/sample.log           # JSON report
 
-For stream programs, `run` builds a temporary executable. Use the prebuilt binary for repeated runs. The sample yields two valid responses, one timeout and a mean latency of 40 ms. The diagnostic on stderr is `line 8: CRC CH1/slot1 RX`.
+# Read one node, edit a copy
+./z get crc16.z step.poly                # {"id":"step.poly","type":"u16","instruction":["u16",40961]}
+cp crc16.z demo.z
+./z set demo.z main.seed '["u16",0]'
 
-스트림 프로그램의 `run`은 임시로 빌드해 실행한다. 반복 측정에는 미리 빌드한 `./analyzer`를 쓴다. 합성 로그에서 정상 응답 2건, 무응답 1건, 평균 지연 40 ms가 나오며 stderr에 `line 8: CRC CH1/slot1 RX`가 찍힌다.
-
-Run the TypeScript reference, the variant that uses Z for CRC only, and the full test suite.
-
-다음 명령으로 TypeScript 기준 구현과 CRC만 Z로 계산하는 버전을 실행하고 전체 테스트를 돌릴 수 있다.
-
-```sh
-node analyze.mts examples/sample.log
-./z analyze crc16.z examples/sample.log
+# Test
 node --test test.mjs analyze.test.mjs z.test.mjs
 ```
 
-All three implementations accept a frame when the CRC over the entire frame, including its checksum, is zero. [Acceptance criteria and measurements](docs/analyzer.md)
+A rejected edit leaves the file unchanged and exits with code 2:
 
-세 구현은 CRC가 포함된 프레임 전체를 계산해 결과가 0이면 통과로 판정한다. [분석기 동작 조건과 측정 결과](docs/analyzer.md)
-
-## Check state transitions · 사전 실험 · 상태 전이 검사기
-
-This early experiment stores agent-editable transitions and human-defined rules in separate JSON files. The checker tests whether a forbidden state is reachable for a given input.
-
-이 실험은 에이전트가 바꾸는 상태 전이와 사람이 정한 동작 조건을 별도 JSON 파일에 둔다. 검사기는 지정한 입력에서 금지 상태까지 도달할 수 있는지 확인한다.
-
-Run from the repository root with Node.js 26.
-
-Node.js 26에서 저장소 루트에서 실행한다.
-
-```sh
-node check.mts examples/frame.json examples/crc-rule.json
-node --test test.mjs
+```console
+$ ./z set demo.z step.feedback '["xor","odd","poly"]'
+{"error":"step.feedback: odd must be u16"}
 ```
 
-The input stays fixed for one frame. The checker explores all matching transitions from the start state. A transition without `when` accepts every input. Exit codes are 0 for success, 1 for a violation and 2 for invalid arguments or specifications.
+## How it works
 
-입력은 프레임 하나를 처리하는 동안 고정된다. 시작 상태에서 현재 상태와 입력에 맞는 모든 전이를 탐색한다. 전이에 `when`이 없으면 모든 입력에서 이동할 수 있다. 종료 코드는 통과 0, 규칙 위반 1, 명세 형식이나 실행 인자 오류 2다.
+```text
+crc16.z ────── check ──┬── interpreter
+                       └── LLVM IR ──┐
+                                     ├── clang ── native binary
+analyzer.z ─── check ───── C rules ──┤
+watch.h (log parser and runtime) ────┘
+```
 
-Remove `"when": "crc_valid"` from the second transition to let a bad frame reach `dispatch` via `receive → check`. The checker reports the rule ID, input and JSON locations along the path. Restore the guard and rerun the same check.
+## Roadmap
 
-예제에서 두 번째 전이의 `"when": "crc_valid"` 조건을 제거하면 CRC가 틀린 프레임도 `receive → check → dispatch`로 처리된다. 검사기는 위반한 규칙 ID, 입력값과 각 전이의 JSON 위치를 출력한다. 조건을 복원하고 같은 규칙으로 다시 검사할 수 있다.
+Each stage has an exit condition. The next stage starts only when it is met.
 
-The checker tests reachability using a supplied CRC verdict. Guaranteeing that every valid frame gets processed requires a separate rule. Generating C from this model and comparing editing costs with C remain open experiments.
+| Stage | Build | Done when |
+|---|---|---|
+| **0. Alpha** ✅ | Graph checks, interpreter, native build, log analyzer | Native and TypeScript analyzers agree on the test suite |
+| **1. Editable language** ← next | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be written in `analyzer.z` alone, with no compiler or runtime change |
+| **2. Edit-cost experiment** | The same change requests given to agents in Z and TypeScript | Results are published, including failures, and we decide whether to continue, redesign or stop |
+| **3. Systems programming** | Replay of sanitized field logs, Linux benchmarks, long-running input | Results match independently labeled logs and memory stays bounded |
+| **4. Backend development** | A live monitoring service using the same rules | Live and replayed results match, including after reconnects and overload |
+| **5. Self-hosting** | The Z compiler written in Z | The compiler builds itself and passes the same tests |
 
-검사 범위는 명세에 적힌 도달 가능성이다. CRC 계산 결과는 입력으로 주어지며, 올바른 프레임이 반드시 처리되는지는 별도의 요구사항이다. C 코드 생성과 기존 C 개발 방식과의 비용 비교는 후속 실험이다.
+### Stages 1 and 2, step by step
 
-## License · 라이선스
+1. **Add keyed tables.** Let a program store and report values by a key such as channel and device address.
+2. **Complete the edit commands.** Support adding and removing nodes, and editing rules, state, totals and reports.
+3. **Write the experiment down first.** Fix the change requests, hidden tests, token accounting and decision thresholds before any run. Include changes that stage 1 was not designed around.
+4. **Run it fairly.** Use the same model, tools, time limit and starting commit. Use a fresh session for each run, alternate the order and repeat.
+5. **Decide.** Count compiler and runtime changes as part of Z's cost, and compare only correct results.
 
-Z is available under the [MIT License](LICENSE).
+Stage 1 comes first because today's Z cannot express per-device statistics. Running the experiment now would measure compiler work instead of editing cost.
 
-Z는 [MIT 라이선스](LICENSE)로 배포합니다.
+## Learn more
+
+- [Design](docs/design.md): motivation, graph format, instructions and native compilation
+- [Alpha review guide](docs/progress.md): how to reproduce the alpha results and review the plan
+- [Log analyzer](docs/analyzer.md): exact behavior, acceptance criteria and benchmark method
+- [check.mts](check.mts): an earlier experiment that checks whether a forbidden state is reachable. Run it with `node check.mts examples/frame.json examples/crc-rule.json`.
