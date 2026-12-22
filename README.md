@@ -3,7 +3,7 @@
 **A programming language written and edited by AI agents, not by hand.**
 (AI 에이전트가 작성하고 수정하는 프로그래밍 언어)
 
-[![Linux](https://github.com/bobaepapa/z/actions/workflows/linux.yml/badge.svg)](https://github.com/bobaepapa/z/actions/workflows/linux.yml) · Alpha · [MIT](LICENSE)
+[![Linux](https://github.com/bobaepapa/zera/actions/workflows/linux.yml/badge.svg)](https://github.com/bobaepapa/zera/actions/workflows/linux.yml) · Alpha · [MIT](LICENSE)
 
 A Z program is a typed graph stored as JSON. An agent looks up one node by ID, changes it, and gets the edit checked before the file is saved. The same program compiles to a native binary.
 
@@ -59,7 +59,7 @@ The aim is practical: replace existing languages early, one real workload at a t
 Requires Node.js 26 and clang with C headers and a linker.
 
 ```sh
-git clone https://github.com/bobaepapa/z.git && cd z
+git clone https://github.com/bobaepapa/zera.git && cd zera
 
 # Run, then build a native binary
 ./z run crc16.z 010300000002             # 0x0BC4

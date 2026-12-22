@@ -1,6 +1,6 @@
 # Z · Alpha review and roadmap / 알파 진행 상황과 개발 계획
 
-2026-12-22 · [bobaepapa/z](https://github.com/bobaepapa/z) · [v0.1.0-alpha](https://github.com/bobaepapa/z/tree/v0.1.0-alpha) · `a52779c` · MIT
+2026-12-22 · [bobaepapa/zera](https://github.com/bobaepapa/zera) · [v0.1.0-alpha](https://github.com/bobaepapa/zera/tree/v0.1.0-alpha) · `a52779c` · MIT
 
 **Z can compile a working Modbus RTU log analyzer.** The central question is still open. Can an AI agent make a correct change to Z with fewer tokens, retries and minutes than it needs for TypeScript?
 
@@ -13,7 +13,7 @@ On a new computer with Git, Node.js 26, clang, the host C toolchain and Claude C
 새 PC에 Git, Node.js 26, clang, 호스트용 C 개발 도구와 Claude Code가 설치돼 있으면 프로젝트를 둘 상위 디렉터리에서 아래 명령을 실행한다. 이미 저장소가 있다면 `main`에서 `git pull --ff-only`로 업데이트한다.
 
 ```console
-git clone https://github.com/bobaepapa/z.git ai-agent-language
+git clone https://github.com/bobaepapa/zera.git ai-agent-language
 cd ai-agent-language
 claude
 ```
@@ -82,7 +82,7 @@ For an independent check, insert an unrelated device response between TX and RX.
 
 ## Evidence / 검증 근거
 
-The alpha passed on macOS ARM64 and [Ubuntu 24.04 CI](https://github.com/bobaepapa/z/actions/runs/51044852988). On macOS, five fresh processes per implementation read 130,000 synthetic lines. Median elapsed time and peak RSS were 120 ms and 111.8 MiB for TypeScript, 20 ms and 1.72 MiB for the native analyzer. The measurements include startup and different parsers. The Unicode and file protection fixes came later. Remeasure the tagged binaries before quoting release performance.
+The alpha passed on macOS ARM64 and [Ubuntu 24.04 CI](https://github.com/bobaepapa/zera/actions/runs/51044852988). On macOS, five fresh processes per implementation read 130,000 synthetic lines. Median elapsed time and peak RSS were 120 ms and 111.8 MiB for TypeScript, 20 ms and 1.72 MiB for the native analyzer. The measurements include startup and different parsers. The Unicode and file protection fixes came later. Remeasure the tagged binaries before quoting release performance.
 
 알파 버전은 macOS ARM64와 Ubuntu 24.04 CI에서 통과했다. 이전 macOS 실험에서는 합성 로그 13만 줄을 구현별로 새 프로세스에서 5회 읽었다. 실행 시간과 최대 RSS의 중앙값은 TypeScript가 120 ms와 111.8 MiB, 네이티브가 20 ms와 1.72 MiB였다. 시작 비용과 파서 차이가 포함된 수치다. 이후 Unicode와 원본 보호 수정이 있었으므로 알파 버전의 성능을 인용하려면 태그 기준으로 다시 측정해야 한다.
 
@@ -116,4 +116,4 @@ Add statistics by channel and device address. Merge slots with the same address 
 
 현재 TypeScript 컴파일러 중 Z로 표현할 수 있는 부분부터 파악하고 Z로 컴파일러 자체를 빌드하는 실험을 한다. 자체 기계어 생성 backend는 별도로 검토한다.
 
-[Design / 설계](https://github.com/bobaepapa/z/blob/v0.1.0-alpha/docs/design.md) · [Analyzer criteria / 분석 기준](https://github.com/bobaepapa/z/blob/v0.1.0-alpha/docs/analyzer.md)
+[Design / 설계](https://github.com/bobaepapa/zera/blob/v0.1.0-alpha/docs/design.md) · [Analyzer criteria / 분석 기준](https://github.com/bobaepapa/zera/blob/v0.1.0-alpha/docs/analyzer.md)
