@@ -196,3 +196,21 @@ test('the interpreter evaluates a shared node once per block', t => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stdout.trim(), '0x0003');
 });
+
+test('a gap reset clears state written by events without a channel', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'z-reset-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  copyFileSync(join(import.meta.dirname, 'crc16.z'), join(dir, 'crc16.z'));
+  const program = JSON.parse(readFileSync(join(import.meta.dirname, 'analyzer.z'), 'utf8'));
+  program.rules.unshift(
+    ['gap', ['eq', 'state.pending', 1], { malformed: ['add', 'malformed', 1] }],
+    ['gap', true, { 'state.pending': 1 }, 'reset'],
+  );
+  const file = join(dir, 'analyzer.z');
+  const log = join(dir, 'gap.log');
+  writeFileSync(file, JSON.stringify(program));
+  writeFileSync(log, 'watch: dropped=1\nwatch: dropped=1\n');
+  const result = z('run', file, log);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(JSON.parse(result.stdout).malformed, 0);
+});

@@ -147,7 +147,7 @@ export function streamDriver(program: Fields) {
     if (Array.isArray(value) && ['ratio', 'when'].includes(value[0]) && value.length === 3) {
       const a = typed(value[1], 'u64');
       const b = typed(value[2], 'u64');
-      if (value[0] === 'ratio') lines.push('  if (' + b + ') printf("%.17g", (double)' + a + ' / ' + b + ');');
+      if (value[0] === 'ratio') lines.push('  if (' + b + ') put_ratio((double)' + a + ' / ' + b + ');');
       else lines.push('  if (' + a + ') printf("%" PRIu64, (uint64_t)' + b + ');');
       lines.push('  else fputs("null", stdout);');
     } else {

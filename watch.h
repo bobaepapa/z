@@ -109,10 +109,10 @@ typedef struct Channel {
 } Channel;
 
 static Channel *channels;
+static State unassigned;
 
 static State *lookup(const char *name) {
-  static State empty;
-  if (!name) return &empty;
+  if (!name) return &unassigned;
   for (Channel *c = channels; c; c = c->next) {
     if (!strcmp(name, c->name)) return &c->state;
   }
@@ -134,6 +134,23 @@ static void reset(const char *name) {
     free(channels);
     channels = next;
   }
+  unassigned = (State){0};
+}
+
+// Matches JavaScript number formatting for the finite, nonnegative values a ratio can produce.
+static void put_ratio(double value) {
+  char text[32];
+  int digits = 0;
+  do snprintf(text, sizeof(text), "%.*e", digits, value);
+  while (strtod(text, NULL) != value && ++digits < 17);
+  char *mark = strchr(text, 'e');
+  int exponent = atoi(mark + 1);
+  if (value && exponent < -6) {
+    *mark = 0;
+    printf("%se%d", text, exponent);
+    return;
+  }
+  printf("%.*f", digits > exponent ? digits - exponent : 0, value);
 }
 
 static void process(Event e, State *state);
