@@ -25,11 +25,12 @@ Human-friendly syntax and reusable abstractions save people typing and rewriting
 
 Existing languages store a program as text files laid out for human readers. That can cost an agent at every step of a change:
 
-- **Finding the code.** Definitions, types and callers are often spread across files. An agent without the right context searches for them and reads surrounding code it will not change.
+- **Building context.** One function rarely explains itself. To change it safely, an agent follows imports to types, helpers and configuration, then looks for callers, often opening many files to use a few lines from each. The links between them are names in text, so the agent has to work out what each name refers to. Much of this is repeated in a new session, and everything read takes up limited context.
+- **Finding the exact spot.** Search returns matching text, not meaning. The same name can appear in comments, tests and unrelated code, and the agent reads around each match to rule it out.
 - **Making the edit.** Common edit tools match exact text or line numbers. A small change means repeating nearby code, and the edit can fail if the text has shifted or appears twice.
 - **Checking the result.** The edit is usually saved first and checked later by a separate compiler or test run. One mistake can produce many errors, and each retry adds more output to read.
 
-Language servers and structured edit tools reduce some of these costs, but the source is still text. Zera makes the typed graph itself the source: an agent reads one node by ID, replaces it, and a rejected edit never reaches the file.
+Language servers and structured edit tools reduce some of these costs, but the source is still text. Zera makes the typed graph itself the source: references are explicit IDs, an agent can read one node at a time, and a rejected edit never reaches the file. Listing everything that refers to an ID is [not supported yet](#what-works-today).
 
 Zera tests whether a language designed for the right-hand column is actually better. **That is still an open question**, and the roadmap is built to answer it early.
 
