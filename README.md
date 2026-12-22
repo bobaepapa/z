@@ -1,4 +1,4 @@
-# AI 에이전트를 위한 언어 실험
+# Z · AI 에이전트를 위한 프로그래밍 언어 실험
 
 작성자와 수정자가 AI 에이전트인 프로그래밍 언어를 개발한다. 에이전트의 작업 비용과 생성된 프로그램의 실행 성능을 기준으로 설계한다. [취지와 설계 목표](docs/design.md)
 
@@ -27,7 +27,17 @@ Node.js 26에서 저장소 루트의 CLI로 [CRC16 그래프](crc16.z)를 실행
 
 ## Z v0.1 · 통신 로그 분석기
 
-첫 목표는 Linux CLI에서 Modbus RTU 읽기 요청과 응답을 분석하는 것이다. Node.js 26에서 다음 명령으로 TypeScript 기준 구현을 실행한다.
+[analyzer.z](analyzer.z)는 Modbus RTU 읽기 요청과 응답을 짝짓고 오류와 지연 시간을 집계한다. macOS ARM64에서 Node.js 26과 clang 23으로 검증했다. Linux 실행 검증은 남아 있다.
+
+```sh
+./z run analyzer.z examples/sample.log
+./z build analyzer.z -o analyzer
+./analyzer examples/sample.log
+```
+
+스트림 프로그램의 `run`은 임시로 빌드해 실행한다. 반복 측정에는 미리 빌드한 `./analyzer`를 쓴다. 합성 로그에서 정상 응답 2건, 무응답 1건, 평균 지연 40 ms가 나오며 stderr에 `line 8: CRC CH1/slot1 RX`가 찍힌다.
+
+다음 명령으로 TypeScript 기준 구현과 CRC만 Z로 계산하는 버전을 실행하고 전체 테스트를 돌릴 수 있다.
 
 ```sh
 node analyze.mts examples/sample.log
@@ -35,9 +45,7 @@ node analyze.mts examples/sample.log
 node --test test.mjs analyze.test.mjs z.test.mjs
 ```
 
-`./z analyze`는 TypeScript로 로그를 읽고, 길이와 형식이 맞는 TX·RX 프레임마다 CRC 두 바이트까지 포함해 Z 그래프에 넘긴다. 그래프는 한 번만 읽으며 반환값이 0이면 CRC가 맞다. 합성 로그에서는 8번째 줄에 `line 8: CRC CH1/slot1 RX`가 출력된다.
-
-요청과 응답을 짝짓고 통계를 계산하는 부분은 두 명령이 공유한다. 다음 작업은 이 부분을 Z로 옮겨 [합격 조건과 측정 기준](docs/analyzer.md)에 따라 비교하는 것이다.
+세 구현은 CRC가 포함된 프레임 전체를 계산해 결과가 0이면 통과로 판정한다. [분석기 동작 조건과 측정 결과](docs/analyzer.md)
 
 ## 사전 실험 · 상태 전이 검사기
 
