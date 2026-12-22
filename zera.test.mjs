@@ -4,6 +4,8 @@ import { copyFileSync, existsSync, linkSync, lstatSync, mkdtempSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { references } from './context.mts';
+import { findPart } from './edit.mts';
 
 function zera(...args) {
   return spawnSync('./zera', args, { cwd: import.meta.dirname, encoding: 'utf8' });
@@ -683,4 +685,64 @@ test('every listed ID can be read', t => {
     }
   }
   assert.equal(zera('get', 'analyzer.zr', 'nodes.missing').status, 2);
+});
+
+function contextOf(program, id) {
+  const result = zera('context', program.file, id);
+  assert.equal(result.status, 0, id + result.stderr);
+  return JSON.parse(result.stdout);
+}
+
+test('context returns a part, the definitions it uses and the parts that use it', t => {
+  const graph = editable(t, 'crc16.zr');
+  assert.deepEqual(contextOf(graph, 'step.shifted'), {
+    id: 'step.shifted', type: 'u16', instruction: ['shr', 'acc', 1], uses: [], usedBy: ['step.feedback', 'step.result'],
+  });
+  const update = contextOf(graph, 'update');
+  assert.deepEqual(update.uses, [graph.get('step.result')]);
+  assert.deepEqual(update.usedBy, ['main.result']);
+
+  const program = editable(t);
+  program.edit(...JSON.parse(documentedEdit()));
+  assert.deepEqual(contextOf(program, 'nodes.elapsed'), {
+    ...program.get('nodes.elapsed'), uses: [{ id: 'state.sent' }],
+    usedBy: ['rules.response.set.total', 'rules.response.set.maximum', 'rules.response.set.functions.set.total'],
+  });
+  assert.deepEqual(contextOf(program, 'state.fn').usedBy, [
+    'nodes.matches', 'rules.timeout.set.functions.key', 'rules.request.set.state.fn', 'rules.response.set.functions.key',
+  ]);
+  assert.deepEqual(contextOf(program, 'rules.timeout').uses, [
+    program.get('nodes.paired'), { id: 'totals.timeouts' }, { id: 'state.pending' }, program.get('tables.functions'),
+    { id: 'state.fn' }, { id: 'tables.functions.values.timeouts' },
+  ]);
+  assert.deepEqual(contextOf(program, 'tables.functions.keys.code').usedBy, ['report.byFunction.code']);
+  assert.deepEqual(contextOf(program, 'tables.functions.values.total').usedBy, [
+    'rules.response.set.functions.set.total', 'report.byFunction.averageMs',
+  ]);
+  assert.deepEqual(contextOf(program, 'tables.functions').usedBy.filter(id => !id.includes('.set.functions.')), [
+    'rules.timeout.set.functions', 'rules.request.set.functions', 'rules.response.set.functions', 'report.byFunction',
+    'report.byFunction.code', 'report.byFunction.requests', 'report.byFunction.timeouts', 'report.byFunction.averageMs',
+  ]);
+  program.reject(/^nodes\.missing does not exist$/, 'context', 'nodes.missing');
+});
+
+test('context shows a use exactly when a part cannot be removed', t => {
+  const program = editable(t);
+  program.edit(...JSON.parse(documentedEdit()), ['add', 'state.spare'], ['add', 'totals.spare'], ['add', 'tables.functions.values.spare']);
+  const original = program.read();
+  const { state, totals, nodes } = program.get();
+  const columns = program.get('tables.functions').value.values.map(key => 'tables.functions.values.' + key);
+  const ids = [
+    ...state.map(key => 'state.' + key), ...totals.map(key => 'totals.' + key), ...nodes.map(key => 'nodes.' + key),
+    'tables.functions', ...columns,
+  ];
+  const free = ids.filter(id => {
+    const { usedBy } = references(JSON.parse(original), id);
+    for (const user of usedBy) findPart(JSON.parse(original), user);
+    const removed = zera('edit', program.file, JSON.stringify([['remove', id]])).status === 0;
+    assert.equal(usedBy.length === 0, removed, id);
+    writeFileSync(program.file, original);
+    return removed;
+  });
+  assert.deepEqual(free, ['state.spare', 'totals.spare', 'tables.functions.values.spare']);
 });

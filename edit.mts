@@ -5,7 +5,7 @@ export function object(value: unknown): value is Fields {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isStream(program: Fields): boolean {
+export function isStream(program: Fields): boolean {
   return Object.hasOwn(program, 'stream');
 }
 

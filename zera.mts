@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { text } from 'node:stream/consumers';
+import { references } from './context.mts';
 import { applyChanges, findPart, object, setPart } from './edit.mts';
 import { streamDriver } from './stream.mts';
 
@@ -170,11 +171,11 @@ function prepare(path: string, program: Block) {
 
 async function cli(args: string[]) {
   const arity = new Map([
-    ['check', [2]], ['run', [3]], ['get', [2, 3]], ['set', [4]], ['edit', [3]], ['analyze', [3]], ['build', [4]],
+    ['check', [2]], ['run', [3]], ['get', [2, 3]], ['context', [3]], ['set', [4]], ['edit', [3]], ['analyze', [3]], ['build', [4]],
   ]);
   const [command, path, arg, replacement] = args;
   if (!path || !arity.get(command)?.includes(args.length) || (command === 'build' && arg !== '-o')) {
-    throw Error('Usage: zera build file -o output | run file hex | analyze file log | check file | get file [id] | set file id value | edit file changes|-');
+    throw Error('Usage: zera build file -o output | run file hex | analyze file log | check file | get file [id] | context file id | set file id value | edit file changes|-');
   }
   if (command === 'build' || command === 'run') {
     const plan = prepare(path, readProgram(path));
@@ -223,6 +224,7 @@ async function cli(args: string[]) {
   }
   const program = readProgram(path);
   if (command === 'get') console.log(JSON.stringify(describe(path, program, arg)));
+  else if (command === 'context') console.log(JSON.stringify(context(path, program, arg)));
   else prepare(path, program);
 }
 
@@ -281,7 +283,21 @@ function describe(path: string, program: Block, id?: string) {
     return Object.fromEntries(Object.entries(program).map(([name, value]) => [name, object(value) ? Object.keys(value) : value]));
   }
   const part = findPart(program, id);
+  return describePart(program, prepare(path, program), id, part);
+}
+
+function context(path: string, program: Block, id: string) {
+  const part = findPart(program, id);
   const plan = prepare(path, program);
+  const { uses, usedBy } = references(program, id);
+  return {
+    ...describePart(program, plan, id, part),
+    uses: uses.map(used => describePart(program, plan, used)),
+    usedBy,
+  };
+}
+
+function describePart(program: Block, plan: ReturnType<typeof prepare>, id: string, part = findPart(program, id)) {
   if (part.list) return { id };
   const type = !('nodeTypes' in plan) ? plan.types.get(id)
     : id.startsWith('nodes.') ? plan.nodeTypes.get(id.slice('nodes.'.length)) : undefined;
