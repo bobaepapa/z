@@ -9,7 +9,7 @@ import { streamDriver } from './stream.mts';
 type Kind = 'bytes' | 'u16' | 'bool';
 type Block = Record<string, unknown>;
 type Value = number | boolean | Buffer;
-type Frame = { input?: Buffer; acc?: number; byte?: number };
+type Frame = { input?: Buffer; acc?: number; byte?: number; values: Map<string, Value> };
 type Expression = { type: Kind; evaluate: (frame: Frame) => Value };
 
 function object(value: unknown): value is Block {
@@ -120,7 +120,7 @@ function compile(program: Block) {
             const data = bytes?.(frame) as Buffer | undefined;
             const length = data?.length ?? count;
             for (let i = 0; i < length; i++) {
-              acc = Number(body.evaluate({ acc, byte: data?.[i] }));
+              acc = Number(body.evaluate({ acc, byte: data?.[i], values: new Map() }));
             }
             return acc;
           };
@@ -130,7 +130,18 @@ function compile(program: Block) {
       }
       visiting.delete(key);
       types.set(id, type);
-      const expression = { type, evaluate };
+      // Without the cache, nodes shared by several parents are reevaluated exponentially often.
+      const expression = {
+        type,
+        evaluate(frame: Frame) {
+          let value = frame.values.get(key);
+          if (value === undefined) {
+            value = evaluate(frame);
+            frame.values.set(key, value);
+          }
+          return value;
+        },
+      };
       expressions.set(key, expression);
       return expression;
     }
@@ -169,7 +180,7 @@ async function cli(args: string[]) {
     const plan = prepare(path, readProgram(path));
     if (command === 'run' && !('driver' in plan)) {
       if (!/^(?:[0-9a-f]{2})*$/i.test(arg)) throw Error('Expected hexadecimal byte pairs');
-      const result = plan.main.evaluate({ input: Buffer.from(arg, 'hex') });
+      const result = plan.main.evaluate({ input: Buffer.from(arg, 'hex'), values: new Map() });
       console.log('0x' + Number(result).toString(16).toUpperCase().padStart(4, '0'));
       return;
     }
@@ -195,7 +206,7 @@ async function cli(args: string[]) {
   if (command === 'analyze') {
     const { analyze } = await import('./analyze.mts');
     const { main } = compile(readProgram(path));
-    const report = await analyze(arg, input => main.evaluate({ input }) === 0);
+    const report = await analyze(arg, input => main.evaluate({ input, values: new Map() }) === 0);
     console.log(JSON.stringify(report));
     return;
   }
@@ -223,6 +234,26 @@ function readProgram(path: string) {
   return program;
 }
 
+function inline(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(inline).join(', ') + ']';
+  if (!object(value)) return JSON.stringify(value);
+  return '{' + Object.entries(value).map(([key, item]) => JSON.stringify(key) + ': ' + inline(item)).join(', ') + '}';
+}
+
+function format(program: Block) {
+  const sections = Object.entries(program).map(([name, value]) => {
+    let text = inline(value);
+    if (object(value)) {
+      const lines = Object.entries(value).map(([key, item]) => '    ' + JSON.stringify(key) + ': ' + inline(item));
+      if (lines.length) text = '{\n' + lines.join(',\n') + '\n  }';
+    } else if (Array.isArray(value) && value.some(Array.isArray)) {
+      text = '[\n' + value.map(item => '    ' + inline(item)).join(',\n') + '\n  ]';
+    }
+    return '  ' + JSON.stringify(name) + ': ' + text;
+  });
+  return '{\n' + sections.join(',\n') + '\n}\n';
+}
+
 function execute(command: string, path: string, arg: string, replacement = '', fd?: number) {
   const program = readProgram(path);
   if (command === 'get' || command === 'set') {
@@ -239,7 +270,7 @@ function execute(command: string, path: string, arg: string, replacement = '', f
     }
     nodes[key] = JSON.parse(replacement);
     prepare(path, program);
-    writeFileSync(fd!, JSON.stringify(program, null, 2) + '\n');
+    writeFileSync(fd!, format(program));
     return;
   }
   prepare(path, program);

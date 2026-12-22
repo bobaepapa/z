@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -147,4 +147,52 @@ test('watch graph edits validate types, preserve dependencies and change the rep
   assert.equal(report.unsupported, 2);
   assert.equal(report.responses, 1);
   assert.equal(report.averageMs, 30);
+});
+
+test('setting a node keeps every other line unchanged', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'z-format-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  for (const name of ['crc16.z', 'analyzer.z']) copyFileSync(join(import.meta.dirname, name), join(dir, name));
+  for (const [name, id, instruction] of [
+    ['crc16.z', 'main.seed', '["u16",0]'], ['analyzer.z', 'nodes.supported', '["eq","b1",3]'],
+  ]) {
+    const file = join(dir, name);
+    const before = readFileSync(file, 'utf8').split('\n');
+    assert.equal(z('set', file, id, instruction).status, 0);
+    const after = readFileSync(file, 'utf8').split('\n');
+    assert.equal(after.length, before.length);
+    assert.equal(after.filter((line, i) => line !== before[i]).length, 1);
+  }
+});
+
+test('stream errors name the rule, node or report field', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'z-errors-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  copyFileSync(join(import.meta.dirname, 'crc16.z'), join(dir, 'crc16.z'));
+  const file = join(dir, 'analyzer.z');
+  for (const [edit, expected] of [
+    [program => { program.rules[9][1] = ['not', 'count']; }, /^rules\[9\]: /],
+    [program => { program.nodes.elapsed = ['sub', 'time', 'state.missing']; }, /^nodes\.elapsed: /],
+    [program => { program.report.pending = 'state.pending'; }, /^report\.pending: /],
+  ]) {
+    const program = JSON.parse(readFileSync(join(import.meta.dirname, 'analyzer.z'), 'utf8'));
+    edit(program);
+    writeFileSync(file, JSON.stringify(program));
+    const result = z('check', file);
+    assert.equal(result.status, 2);
+    assert.match(JSON.parse(result.stderr).error, expected);
+  }
+});
+
+test('the interpreter evaluates a shared node once per block', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'z-shared-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const main = { x0: ['u16', 3] };
+  for (let i = 1; i <= 100; i++) main['x' + i] = ['xor', 'x' + (i - 1), 'x' + (i - 1)];
+  main.result = ['xor', 'x100', 'x0'];
+  const file = join(dir, 'shared.z');
+  writeFileSync(file, JSON.stringify({ main }));
+  const result = spawnSync('./z', ['run', file, ''], { cwd: import.meta.dirname, encoding: 'utf8', timeout: 10000 });
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stdout.trim(), '0x0003');
 });
