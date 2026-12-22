@@ -120,7 +120,7 @@ export function streamDriver(program: Fields) {
     const [kind, predicate, updates, effect = 'stop'] = rule;
     if (!conditions.has(kind) || !['stop', 'continue', 'reset', 'diagnose'].includes(effect)) fail('Invalid rule action');
     actions.push('  if (' + conditions.get(kind) + ' && ' + typed(predicate, 'bool') + ') {');
-    const assignments = Object.entries(fields(updates, 'updates'));
+    const assignments = Object.entries(fields(updates, location + '.updates'));
     for (const [key, value] of assignments) {
       if (!writable.has(key)) fail('Unknown destination: ' + key);
       actions.push('    ' + writable.get(key) + ' = ' + typed(value, 'u64') + ';');

@@ -172,6 +172,7 @@ test('stream errors name the rule, node or report field', t => {
   const file = join(dir, 'analyzer.z');
   for (const [edit, expected] of [
     [program => { program.rules[9][1] = ['not', 'count']; }, /^rules\[9\]: /],
+    [program => { program.rules[4][2] = [1]; }, /rules\[4\]\.updates/],
     [program => { program.nodes.elapsed = ['sub', 'time', 'state.missing']; }, /^nodes\.elapsed: /],
     [program => { program.report.pending = 'state.pending'; }, /^report\.pending: /],
   ]) {
