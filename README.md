@@ -49,8 +49,8 @@ The aim is practical: replace existing languages early, one real workload at a t
 
 **Current limits**
 
-- `set` cannot add nodes or edit rules, state, totals or reports. Those changes mean editing the file.
-- Analyzer state is per channel and totals are per file. There are no tables keyed by other values.
+- `set` cannot add nodes or edit rules, state, totals, tables or reports. Those changes mean editing the file.
+- [Keyed tables](docs/design.md#keyed-tables--키별-표) hold only u64 values, and their rows cannot be removed before the end of the file.
 - The log parser is handwritten C, and the compiler is written in TypeScript.
 - Tests use synthetic logs. Field captures and Linux performance have not been measured.
 
@@ -113,7 +113,7 @@ Each stage has an exit condition. The next stage starts only when it is met.
 4. **Run it fairly.** Use the same model, tools, time limit and starting commit. Use a fresh session for each run, alternate the order and repeat.
 5. **Decide.** Count compiler and runtime changes as part of Zera's cost, and compare only correct results.
 
-Stage 1 comes first because today's Zera cannot express per-device statistics. Running the experiment now would measure compiler work instead of editing cost.
+Stage 1 comes first because the edit commands still cover only existing nodes. Running the experiment now would measure whole-file edits instead of edits by ID.
 
 ## Learn more
 

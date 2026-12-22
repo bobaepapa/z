@@ -68,10 +68,7 @@ In [analyzer.zr](../analyzer.zr), `stream: "watch"` consumes one event per line.
 - `report` produces JSON from totals at EOF. A zero denominator in `ratio` or a zero first argument in `when` yields null.<br>
   `report`는 파일 끝에서 전체 집계값으로 JSON을 만든다. `ratio`의 분모가 0이거나 `when`의 첫 값이 0이면 null을 출력한다.
 
-### Keyed tables (draft) · 키별 표 (초안)
-
-> Not implemented. This section proposes the format for stage 1 of the roadmap.<br>
-> 아직 구현하지 않았다. 로드맵 1단계에서 구현할 형식을 제안한다.
+### Keyed tables · 키별 표
 
 `state` is per channel and `totals` is per file. A table keeps u64 values for each key that appears in the log. This example counts requests by Modbus function code. Existing rules and fields are omitted.
 
