@@ -709,13 +709,16 @@ test('context returns a part, the definitions it uses and the parts that use it'
     usedBy: ['rules.response.set.total', 'rules.response.set.maximum', 'rules.response.set.functions.set.total'],
   });
   assert.deepEqual(contextOf(program, 'state.fn').usedBy, [
-    'nodes.matches', 'rules.timeout.set.functions.key', 'rules.request.set.state.fn', 'rules.response.set.functions.key',
+    'nodes.matches', 'rules.gap.then', 'rules.broken.then', 'rules.timeout.set.functions.key',
+    'rules.request.set.state.fn', 'rules.response.set.functions.key',
   ]);
   assert.deepEqual(contextOf(program, 'rules.timeout').uses, [
     program.get('nodes.paired'), { id: 'totals.timeouts' }, { id: 'state.pending' }, program.get('tables.functions'),
-    { id: 'state.fn' }, { id: 'tables.functions.values.timeouts' },
+    program.get('tables.functions.keys.code'), { id: 'state.fn' }, { id: 'tables.functions.values.timeouts' },
   ]);
-  assert.deepEqual(contextOf(program, 'tables.functions.keys.code').usedBy, ['report.byFunction.code']);
+  assert.deepEqual(contextOf(program, 'tables.functions.keys.code').usedBy, [
+    'rules.timeout.set.functions.key', 'rules.request.set.functions.key', 'rules.response.set.functions.key', 'report.byFunction.code',
+  ]);
   assert.deepEqual(contextOf(program, 'tables.functions.values.total').usedBy, [
     'rules.response.set.functions.set.total', 'report.byFunction.averageMs',
   ]);
@@ -724,23 +727,32 @@ test('context returns a part, the definitions it uses and the parts that use it'
     'report.byFunction.code', 'report.byFunction.requests', 'report.byFunction.timeouts', 'report.byFunction.averageMs',
   ]);
   program.reject(/^nodes\.missing does not exist$/, 'context', 'nodes.missing');
+
+  program.edit(['add', 'totals.state'], ['add', 'rules.request.set.state', ['add', 'state', 1]]);
+  assert.deepEqual(contextOf(program, 'rules.request.set.state').uses, [{ id: 'totals.state' }]);
+  assert.deepEqual(contextOf(program, 'totals.state').usedBy, ['rules.request.set.state']);
 });
 
 test('context shows a use exactly when a part cannot be removed', t => {
   const program = editable(t);
-  program.edit(...JSON.parse(documentedEdit()), ['add', 'state.spare'], ['add', 'totals.spare'], ['add', 'tables.functions.values.spare']);
+  program.edit(...JSON.parse(documentedEdit()), ['add', 'state.spare'], ['add', 'totals.spare'], ['add', 'tables.functions.values.spare'],
+    ['add', 'tables.channels', { keys: { channel: 'text', unit: 'u64' }, values: ['count'], limit: 100 }],
+    ['add', 'rules.request.set.channels', { key: ['channel', 'b0'], set: { count: ['add', 'channels.count', 1] } }],
+  );
   const original = program.read();
   const { state, totals, nodes } = program.get();
   const columns = program.get('tables.functions').value.values.map(key => 'tables.functions.values.' + key);
   const ids = [
     ...state.map(key => 'state.' + key), ...totals.map(key => 'totals.' + key), ...nodes.map(key => 'nodes.' + key),
-    'tables.functions', ...columns,
+    'tables.functions', ...columns, 'tables.functions.keys.code',
+    'tables.channels', 'tables.channels.keys.channel', 'tables.channels.keys.unit', 'tables.channels.values.count',
   ];
   const free = ids.filter(id => {
     const { usedBy } = references(JSON.parse(original), id);
     for (const user of usedBy) findPart(JSON.parse(original), user);
     const removed = zera('edit', program.file, JSON.stringify([['remove', id]])).status === 0;
-    assert.equal(usedBy.length === 0, removed, id);
+    // A reset clears every state value without naming it, so it does not block removal.
+    assert.equal(usedBy.every(user => user.endsWith('.then')), removed, id);
     writeFileSync(program.file, original);
     return removed;
   });

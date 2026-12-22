@@ -9,7 +9,7 @@ export function isStream(program: Fields): boolean {
   return Object.hasOwn(program, 'stream');
 }
 
-function parse(program: Fields, id: string): string[] {
+export function parse(program: Fields, id: string): string[] {
   const path = id.split('.');
   if (isStream(program) && path[0] === 'rules' && path[2] === 'set' && path[3] === 'state' && path.length > 4) {
     path.splice(3, 2, 'state.' + path[4]);

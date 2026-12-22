@@ -1,4 +1,4 @@
-import { isStream, object } from './edit.mts';
+import { isStream, object, parse } from './edit.mts';
 
 type Fields = Record<string, unknown>;
 type Edge = [from: string, to: string];
@@ -13,7 +13,7 @@ function graphEdges(program: Fields): Edge[] {
       for (const arg of args) {
         if (typeof arg === 'string' && Object.hasOwn(nodes as Fields, arg)) edges.push([from, name + '.' + arg]);
       }
-      if (body !== undefined) edges.push([from, body + '.result']);
+      if (body !== undefined) edges.push([from, String(body) + '.result']);
     }
   }
   return edges;
@@ -44,6 +44,9 @@ function streamEdges(program: Fields): Edge[] {
   for (const [key, value] of Object.entries(nodes)) visit('nodes.' + key, value);
   for (const [name, rule] of Object.entries(program.rules as Record<string, Fields>)) {
     visit('rules.' + name + '.when', rule.when);
+    if (rule.then === 'reset') {
+      for (const key of program.state as string[]) edges.push(['rules.' + name + '.then', 'state.' + key]);
+    }
     for (const [key, value] of Object.entries(rule.set as Fields)) {
       const from = 'rules.' + name + '.set.' + key;
       if (!Object.hasOwn(tables, key)) {
@@ -53,6 +56,7 @@ function streamEdges(program: Fields): Edge[] {
       }
       const update = value as { key: unknown[]; set: Fields };
       edges.push([from, 'tables.' + key]);
+      for (const column of Object.keys(tables[key].keys)) edges.push([from + '.key', ids.get(key + '.' + column)!]);
       for (const item of update.key) visit(from + '.key', item);
       for (const [column, item] of Object.entries(update.set)) {
         edges.push([from + '.set.' + column, ids.get(key + '.' + column)!]);
@@ -75,7 +79,11 @@ function streamEdges(program: Fields): Edge[] {
 // Requires a program that has passed every check.
 export function references(program: Fields, id: string): { uses: string[]; usedBy: string[] } {
   const edges = isStream(program) ? streamEdges(program) : graphEdges(program);
-  const inside = (part: string) => part === id || part.startsWith(id + '.');
+  const path = parse(program, id);
+  function inside(part: string): boolean {
+    const other = parse(program, part);
+    return path.every((key, depth) => key === other[depth]);
+  }
   const uses = edges.filter(([from, to]) => inside(from) && !inside(to)).map(([, to]) => to);
   const usedBy = edges.filter(([from, to]) => inside(to) && !inside(from)).map(([from]) => from);
   return { uses: [...new Set(uses)], usedBy: [...new Set(usedBy)] };
