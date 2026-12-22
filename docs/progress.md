@@ -78,7 +78,7 @@ line 8: CRC CH1/slot1 RX
 
 For an independent check, insert an unrelated device response between TX and RX. The pending request should survive. Replace RX with a dropped-record notice and check that unresolved increases while timeouts stays unchanged. Use a temporary copy.
 
-추가로 임시 사본에서 TX와 RX 사이에 다른 장비의 응답을 넣어도 원래 요청이 유지되는지 본다. 정상 RX를 로그 누락 안내로 바꾸면 미확정 건수만 늘고 무응답 건수는 그대로여야 한다.
+추가로 임시 사본에서 TX와 RX 사이에 다른 장비의 응답을 넣어도 원래 요청이 유지되는지 본다. 정상 RX를 로그 누락 안내로 바꾸면 미확정 건수가 늘고 무응답 건수는 그대로여야 한다.
 
 ## Evidence / 검증 근거
 
