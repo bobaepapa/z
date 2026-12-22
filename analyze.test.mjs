@@ -7,10 +7,10 @@ import test, { after, before } from 'node:test';
 
 const sample = readFileSync(new URL('examples/sample.log', import.meta.url), 'utf8');
 const [tx, foreign, rx, poll] = sample.split('\n');
-const directory = mkdtempSync(join(tmpdir(), 'z-log-'));
+const directory = mkdtempSync(join(tmpdir(), 'zera-log-'));
 const binary = join(directory, 'analyzer');
 before(() => {
-  const build = spawnSync('./z', ['build', 'analyzer.z', '-o', binary], {
+  const build = spawnSync('./zera', ['build', 'analyzer.zr', '-o', binary], {
     cwd: import.meta.dirname, encoding: 'utf8',
   });
   assert.equal(build.status, 0, build.stderr);
@@ -93,7 +93,7 @@ test('invalid payloads, unsupported functions and unmatched frames', () => {
 });
 
 test('stream runner checks the graph and reports missing files', () => {
-  const result = spawnSync('./z', ['run', 'analyzer.z', 'examples/sample.log'], {
+  const result = spawnSync('./zera', ['run', 'analyzer.zr', 'examples/sample.log'], {
     cwd: import.meta.dirname, encoding: 'utf8',
   });
   assert.equal(result.status, 0, result.stderr);

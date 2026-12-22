@@ -1,6 +1,6 @@
 # A programming language for AI agents · AI 에이전트를 위한 프로그래밍 언어
 
-**AI agents write and edit Z programs.** We reconsider familiar syntax, abstractions and conventions by measuring how efficiently agents work and how well the generated programs run.
+**AI agents write and edit Zera programs.** We reconsider familiar syntax, abstractions and conventions by measuring how efficiently agents work and how well the generated programs run.
 
 **이 언어의 작성자와 수정자는 AI 에이전트다.** 사람이 손으로 코드를 쓰고 고치기 편해야 한다는 제약을 두지 않는다. 사람이 겪는 실수를 줄이려고 도입한 문법, 추상화, 개발 관례도 다시 검토한다. 사람에게 익숙한 표현이든 낯선 표현이든, 에이전트의 작업 효율과 생성된 프로그램의 실행 성능을 기준으로 선택한다.
 
@@ -16,9 +16,9 @@ A single JAR can run wherever a compatible JVM is available. Target-specific bui
 
 ## Goals · 목표
 
-**Our first goal is to replace existing languages with Z for systems programming and backend development.** We’ll evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that receives and analyzes traffic in real time. For each workload, we’ll compare the cost of changing the program and the resources it uses at runtime.
+**Our first goal is to replace existing languages with Zera for systems programming and backend development.** We’ll evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that receives and analyzes traffic in real time. For each workload, we’ll compare the cost of changing the program and the resources it uses at runtime.
 
-**1차 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Z로 대체하는 것이다.** 시스템 프로그래밍에서는 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발에서는 통신 데이터를 실시간으로 받아 분석하는 서비스로 평가한다. 두 과제 모두 프로그램을 수정하는 데 드는 비용과 실행 시간, 메모리 사용량을 기존 언어로 만든 구현과 비교한다.
+**1차 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Zera로 대체하는 것이다.** 시스템 프로그래밍에서는 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발에서는 통신 데이터를 실시간으로 받아 분석하는 서비스로 평가한다. 두 과제 모두 프로그램을 수정하는 데 드는 비용과 실행 시간, 메모리 사용량을 기존 언어로 만든 구현과 비교한다.
 
 - **Reduce editing costs.** For implementations that meet the same criteria, measure tokens read and written, retries and time to verification for one change.<br>
   **에이전트가 프로그램을 작성하고 수정하는 비용을 줄인다.** 같은 동작 조건을 만족하는 구현끼리 비교한다. 요구사항 변경 한 건을 끝낼 때까지 에이전트가 읽고 쓴 토큰 수, 재시도 횟수, 검증까지 걸린 시간을 측정한다.
@@ -27,7 +27,7 @@ A single JAR can run wherever a compatible JVM is available. Target-specific bui
 - **Reuse behavioral requirements across targets.** Define shared checks once and run them on each target. Evaluate runtime and memory on actual hardware alongside development costs.<br>
   **타깃별 구현에서 동작 조건을 재사용한다.** 공통으로 지켜야 할 동작을 한 곳에 적고 각 타깃에서 확인한다. 실행 시간과 메모리 사용량은 실제 타깃에서 측정해, 개발 과정에서 절약한 비용과 함께 평가한다.
 
-## Z v0.1
+## Zera v0.1
 
 The first target is a Linux CLI. We have a TypeScript reference and synthetic inputs for the [log analyzer](analyzer.md). Field captures and Linux benchmarks are still pending.
 
@@ -41,26 +41,26 @@ Agents inspect nodes by ID and edit parts of a typed graph. The first interprete
 
 The TypeScript compiler shares validation with the interpreter. It emits LLVM IR with functions for nodes, branches for choices and loops carrying an index and accumulator. Clang optimizes, generates machine code and links the binary.
 
-Z 자체 컴파일러로 독립 실행 파일을 만드는 것이 장기 목표다. 우선 TypeScript로 작성한 컴파일러가 인터프리터와 같은 그래프 검사를 거쳐 LLVM IR을 생성한다. 각 노드는 함수로, 조건 선택은 분기로, 반복은 인덱스와 누적값을 갱신하는 루프로 변환한다. clang이 최적화와 기계어 생성, 링크를 맡는다.
+Zera 자체 컴파일러로 독립 실행 파일을 만드는 것이 장기 목표다. 우선 TypeScript로 작성한 컴파일러가 인터프리터와 같은 그래프 검사를 거쳐 LLVM IR을 생성한다. 각 노드는 함수로, 조건 선택은 분기로, 반복은 인덱스와 누적값을 갱신하는 루프로 변환한다. clang이 최적화와 기계어 생성, 링크를 맡는다.
 
 The generated `z_run` takes a byte pointer and a 64-bit length and returns the u16 result widened to 32 bits. The [C entry point](../native.c) decodes command-line input and prints the result. The binary uses host system libraries.
 
 생성한 함수 `z_run`은 입력 바이트의 주소와 64비트 길이를 받고 u16 결과를 32비트로 확장해 반환한다. [C 진입점](../native.c)은 명령행 인자를 바이트로 바꾸고 결과를 출력한다. 실행 파일은 호스트 시스템 라이브러리를 사용한다.
 
-The long-term goals are to build the compiler with Z itself and implement a native code generator.
+The long-term goals are to build the compiler with Zera itself and implement a native code generator.
 
-이후 컴파일러를 Z로 옮겨 자기 자신을 빌드하고, 자체 기계어 생성 backend를 개발하는 것을 목표로 한다.
+이후 컴파일러를 Zera로 옮겨 자기 자신을 빌드하고, 자체 기계어 생성 backend를 개발하는 것을 목표로 한다.
 
 ### Stream programs · 스트림 프로그램
 
-In [analyzer.z](../analyzer.z), `stream: "watch"` consumes one event per line. [watch.h](../watch.h) parses records and stores channel state. The compiler emits LLVM IR for the sibling checksum graph and [generates C](../stream.mts) for rules and aggregation. Clang links both parts.
+In [analyzer.zr](../analyzer.zr), `stream: "watch"` consumes one event per line. [watch.h](../watch.h) parses records and stores channel state. The compiler emits LLVM IR for the sibling checksum graph and [generates C](../stream.mts) for rules and aggregation. Clang links both parts.
 
-[analyzer.z](../analyzer.z)의 `stream: "watch"`는 한 줄씩 이벤트를 받는다. [watch.h](../watch.h)가 줄을 해석하고 채널별 상태를 보관한다. 같은 디렉터리의 `checksum` 그래프는 LLVM IR로, 이벤트 규칙과 집계식은 [스트림 컴파일러](../stream.mts)가 C로 변환한다. clang이 두 부분을 함께 빌드한다.
+[analyzer.zr](../analyzer.zr)의 `stream: "watch"`는 한 줄씩 이벤트를 받는다. [watch.h](../watch.h)가 줄을 해석하고 채널별 상태를 보관한다. 같은 디렉터리의 `checksum` 그래프는 LLVM IR로, 이벤트 규칙과 집계식은 [스트림 컴파일러](../stream.mts)가 C로 변환한다. clang이 두 부분을 함께 빌드한다.
 
 - `state` holds per-channel u64 values. `totals` holds file-wide u64 values. All start at zero.<br>
   `state`는 채널마다, `totals`는 파일 전체에 하나씩 두는 u64 변수다. 모두 0에서 시작한다.
-- `nodes` defines expressions over the incoming event and state. Inspect one with `./z get analyzer.z nodes.paired`. Frame bytes occupy `b0` through `b255`, with zero padding.<br>
-  `nodes`는 이벤트를 받았을 때의 상태와 입력을 참조하는 식이다. `./z get analyzer.z nodes.paired`로 이름과 타입, 식을 확인한다. `b0`부터 `b255`까지는 프레임 바이트이며 프레임 뒤는 0으로 채운다.
+- `nodes` defines expressions over the incoming event and state. Inspect one with `./zera get analyzer.zr nodes.paired`. Frame bytes occupy `b0` through `b255`, with zero padding.<br>
+  `nodes`는 이벤트를 받았을 때의 상태와 입력을 참조하는 식이다. `./zera get analyzer.zr nodes.paired`로 이름과 타입, 식을 확인한다. `b0`부터 `b255`까지는 프레임 바이트이며 프레임 뒤는 0으로 채운다.
 - Each rule specifies an event kind, a Boolean predicate, assignments and an optional action. The first match wins unless it specifies `continue`. Expressions read values from the start of the event.<br>
   `rules`는 이벤트 종류, bool 조건, 변경할 변수와 식, 선택 동작 순으로 쓴다. 위에서부터 첫 번째로 맞는 규칙을 실행한다. `continue`가 있으면 다음 규칙도 검사한다. 모든 식은 이 이벤트의 첫 변경 전 값을 읽는다.
 - `frame` matches TX and RX. `reset` clears the current channel, or all channels if none is known. `diagnose` writes the CRC error location to stderr.<br>
@@ -92,11 +92,11 @@ The CLI checks the entire graph for type errors, invalid references, cycles and 
 현재 CLI는 실행과 수정 전에 전체 그래프의 타입, 참조, 순환, 미사용 노드를 검사한다. 변경 범위만 검사하는 최적화는 후속 작업이다. `get`은 타입과 명령을 출력하고 `set`은 기존 노드 하나를 바꾼 뒤 검사를 통과하면 파일을 교체한다. 실패 시 stderr에 JSON 오류를 출력하고 종료 코드 2를 반환한다.
 
 ```sh
-./z run crc16.z 010300000002
-./z get crc16.z step.poly
-cp crc16.z demo.z
-./z set demo.z main.seed '["u16",0]'
-./z run demo.z ''
+./zera run crc16.zr 010300000002
+./zera get crc16.zr step.poly
+cp crc16.zr demo.zr
+./zera set demo.zr main.seed '["u16",0]'
+./zera run demo.zr ''
 ```
 
 The first command returns `0x0BC4`. The first request in the [sample](../examples/sample.log) ends in `C4 0B`, low byte first. The copy with a zero seed returns `0x0000` for empty input.

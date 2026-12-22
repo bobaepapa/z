@@ -164,7 +164,7 @@ function compile(program: Block) {
 function prepare(path: string, program: Block) {
   if (!Object.hasOwn(program, 'stream')) return { program, ...compile(program) };
   const { checksum } = program;
-  if (typeof checksum !== 'string' || !/^[\w-]+\.z$/.test(checksum)) throw Error('Expected sibling checksum graph');
+  if (typeof checksum !== 'string' || !/^[\w-]+\.zr$/.test(checksum)) throw Error('Expected sibling checksum graph');
   const source = join(dirname(realpathSync(path)), checksum);
   const graph = readProgram(source);
   return { program: graph, ...compile(graph), ...streamDriver(program), source };
@@ -174,7 +174,7 @@ async function cli(args: string[]) {
   const arity = new Map([['check', 2], ['run', 3], ['get', 3], ['set', 4], ['analyze', 3], ['build', 4]]);
   const [command, path, arg, replacement] = args;
   if (!path || args.length !== arity.get(command) || (command === 'build' && arg !== '-o')) {
-    throw Error('Usage: z build file -o output | run file hex | analyze file log | check file | get file block.node | set file block.node instruction');
+    throw Error('Usage: zera build file -o output | run file hex | analyze file log | check file | get file block.node | set file block.node instruction');
   }
   if (command === 'build' || command === 'run') {
     const plan = prepare(path, readProgram(path));
@@ -191,7 +191,7 @@ async function cli(args: string[]) {
       build(sources, replacement, plan.program, plan.types, driver);
       return;
     }
-    const dir = mkdtempSync(join(tmpdir(), 'z-run-'));
+    const dir = mkdtempSync(join(tmpdir(), 'zera-run-'));
     try {
       const binary = join(dir, 'stream');
       build([path], binary, plan.program, plan.types, driver);

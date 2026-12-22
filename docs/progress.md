@@ -1,10 +1,10 @@
-# Z · Alpha review and roadmap / 알파 진행 상황과 개발 계획
+# Zera · Alpha review and roadmap / 알파 진행 상황과 개발 계획
 
 2026-12-22 · [bobaepapa/zera](https://github.com/bobaepapa/zera) · [v0.1.0-alpha](https://github.com/bobaepapa/zera/tree/v0.1.0-alpha) · `a52779c` · MIT
 
-**Z can compile a working Modbus RTU log analyzer.** The central question is still open. Can an AI agent make a correct change to Z with fewer tokens, retries and minutes than it needs for TypeScript?
+**Zera can compile a working Modbus RTU log analyzer.** The central question is still open. Can an AI agent make a correct change to Zera with fewer tokens, retries and minutes than it needs for TypeScript?
 
-**Z로 Modbus RTU 로그 분석기를 빌드하고 실행할 수 있다.** 다음으로 확인할 것은 AI 에이전트가 같은 기능을 TypeScript보다 Z에서 더 적은 토큰과 재시도, 더 짧은 시간으로 정확하게 수정할 수 있는지다.
+**Zera로 Modbus RTU 로그 분석기를 빌드하고 실행할 수 있다.** 다음으로 확인할 것은 AI 에이전트가 같은 기능을 TypeScript보다 Zera에서 더 적은 토큰과 재시도, 더 짧은 시간으로 정확하게 수정할 수 있는지다.
 
 ## Start a Claude Code review / Claude Code에서 검토 시작
 
@@ -32,34 +32,34 @@ Open the repository root in Claude Code. Paste either prompt below. If you clone
 |---|---|---|
 | Graph / 그래프 | JSON nodes, type and cycle checks, get/set by ID / 노드 ID로 조회·수정하고 타입과 순환 참조 검사 | Full graph revalidation / 매번 전체 그래프 검사 |
 | CRC16 | Interpreter and LLVM IR backend / 인터프리터와 LLVM IR 코드 생성 | Byte input and u16 output / 바이트 입력과 u16 출력 |
-| Analyzer / 분석기 | Z rules match requests, track channel state and aggregate latency / Z 규칙으로 요청 매칭, 채널 상태 관리, 지연 집계 | C parses watch records. Stream rules compile to C. / C가 로그를 읽고 스트림 규칙도 C로 변환 |
+| Analyzer / 분석기 | Zera rules match requests, track channel state and aggregate latency / Zera 규칙으로 요청 매칭, 채널 상태 관리, 지연 집계 | C parses watch records. Stream rules compile to C. / C가 로그를 읽고 스트림 규칙도 C로 변환 |
 | Toolchain / 도구 | Node.js and clang build a host executable / Node.js와 clang으로 호스트용 실행 파일 생성 | Binaries use system libraries. Self-hosting is a future goal. / 실행 파일은 시스템 라이브러리를 쓰며 자체 컴파일러는 장기 목표 |
 
-Trace a change through `z.mts` (CLI and validation), `crc16.z` and `native.mts` (CRC), then `analyzer.z`, `stream.mts` and `watch.h` (events and reports). The independent reference is `analyze.mts`. The older reachability experiment in `check.mts` takes a CRC verdict as input.
+Trace a change through `zera.mts` (CLI and validation), `crc16.zr` and `native.mts` (CRC), then `analyzer.zr`, `stream.mts` and `watch.h` (events and reports). The independent reference is `analyze.mts`. The older reachability experiment in `check.mts` takes a CRC verdict as input.
 
-코드를 검토할 때는 CLI와 검사를 맡는 `z.mts`, CRC 계산을 맡는 `crc16.z`와 `native.mts`, 이벤트와 집계를 맡는 `analyzer.z`, `stream.mts`, `watch.h` 순으로 본다. 비교 기준은 `analyze.mts`다. 초기 도달 가능성 실험인 `check.mts`는 CRC 판정 결과를 입력으로 받는다.
+코드를 검토할 때는 CLI와 검사를 맡는 `zera.mts`, CRC 계산을 맡는 `crc16.zr`와 `native.mts`, 이벤트와 집계를 맡는 `analyzer.zr`, `stream.mts`, `watch.h` 순으로 본다. 비교 기준은 `analyze.mts`다. 초기 도달 가능성 실험인 `check.mts`는 CRC 판정 결과를 입력으로 받는다.
 
 ## Reproduce / 재현 절차
 
-Use Node.js 26, clang, host C headers and a linker. Run from the root in a POSIX shell. The temporary directory keeps binaries outside the checkout. Compare HEAD with the tag before attributing a failure to the alpha.
+Use Node.js 26, clang, host C headers and a linker. Run from the root in a POSIX shell. The temporary directory keeps binaries outside the checkout. Compare HEAD with the tag before attributing a failure to the alpha. At the tag, the language is named Z, the CLI is `./z`, graph files end in `.z` and the test file is `z.test.mjs`.
 
-Node.js 26, clang, 호스트용 C 헤더와 링커가 필요하다. 저장소 루트에서 POSIX 셸로 실행한다. 바이너리는 임시 디렉터리에 만든다. 오류를 알파 버전 문제로 판단하기 전에 현재 커밋과 태그의 차이를 확인한다.
+Node.js 26, clang, 호스트용 C 헤더와 링커가 필요하다. 저장소 루트에서 POSIX 셸로 실행한다. 바이너리는 임시 디렉터리에 만든다. 오류를 알파 버전 문제로 판단하기 전에 현재 커밋과 태그의 차이를 확인한다. 태그에서는 언어 이름이 Z, CLI가 `./z`, 그래프 확장자가 `.z`, 테스트 파일이 `z.test.mjs`다.
 
 ```sh
 git rev-parse --short HEAD
 git diff --stat v0.1.0-alpha HEAD
 node --version
 clang --version
-node --test test.mjs analyze.test.mjs z.test.mjs
+node --test test.mjs analyze.test.mjs zera.test.mjs
 node check.mts examples/frame.json examples/crc-rule.json
-./z check crc16.z
-./z get crc16.z step.poly
-./z run crc16.z 010300000002
-./z check analyzer.z
+./zera check crc16.zr
+./zera get crc16.zr step.poly
+./zera run crc16.zr 010300000002
+./zera check analyzer.zr
 out=$(mktemp -d)
-./z build crc16.z -o "$out/crc16"
+./zera build crc16.zr -o "$out/crc16"
 "$out/crc16" 010300000002
-./z build analyzer.z -o "$out/analyzer"
+./zera build analyzer.zr -o "$out/analyzer"
 node analyze.mts examples/sample.log > "$out/ref.json" 2> "$out/ref.err"
 "$out/analyzer" examples/sample.log > "$out/native.json" 2> "$out/native.err"
 diff -u "$out/ref.err" "$out/native.err"
@@ -90,9 +90,9 @@ The alpha passed on macOS ARM64 and [Ubuntu 24.04 CI](https://github.com/bobaepa
 
 **1. Editable language / 수정할 수 있는 언어**
 
-Add keyed tables and commands that add, remove and edit every part of a program by ID. The current stream format cannot store or report values by device address, so running the experiment first would measure compiler work. This stage is done when the statistics below can be written in `analyzer.z` alone.
+Add keyed tables and commands that add, remove and edit every part of a program by ID. The current stream format cannot store or report values by device address, so running the experiment first would measure compiler work. This stage is done when the statistics below can be written in `analyzer.zr` alone.
 
-키별로 값을 저장하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만든다. 현재 스트림 형식으로는 장비 주소별 값을 저장하거나 출력할 수 없어서, 비교 실험을 먼저 하면 컴파일러 개발 비용을 재게 된다. 아래 통계를 `analyzer.z`만 고쳐서 만들 수 있으면 완료다.
+키별로 값을 저장하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만든다. 현재 스트림 형식으로는 장비 주소별 값을 저장하거나 출력할 수 없어서, 비교 실험을 먼저 하면 컴파일러 개발 비용을 재게 된다. 아래 통계를 `analyzer.zr`만 고쳐서 만들 수 있으면 완료다.
 
 **2. Editing cost experiment / 수정 비용 비교**
 
@@ -112,8 +112,8 @@ Add statistics by channel and device address. Merge slots with the same address 
 
 같은 규칙을 사용하는 실시간 모니터링 서비스를 시범 구현한다. 파일 재생 결과와 실시간 결과가 일치하는지 확인하고 재연결, 처리량 초과, 장비별 상태 정리를 검토한다.
 
-**5. Compiler independence / 컴파일러 독립** — Identify which parts of the TypeScript compiler Z can express, then test a self-hosted build. Evaluate a dedicated machine-code backend separately.
+**5. Compiler independence / 컴파일러 독립** — Identify which parts of the TypeScript compiler Zera can express, then test a self-hosted build. Evaluate a dedicated machine-code backend separately.
 
-현재 TypeScript 컴파일러 중 Z로 표현할 수 있는 부분부터 파악하고 Z로 컴파일러 자체를 빌드하는 실험을 한다. 자체 기계어 생성 backend는 별도로 검토한다.
+현재 TypeScript 컴파일러 중 Zera로 표현할 수 있는 부분부터 파악하고 Zera로 컴파일러 자체를 빌드하는 실험을 한다. 자체 기계어 생성 backend는 별도로 검토한다.
 
 [Design / 설계](https://github.com/bobaepapa/zera/blob/v0.1.0-alpha/docs/design.md) · [Analyzer criteria / 분석 기준](https://github.com/bobaepapa/zera/blob/v0.1.0-alpha/docs/analyzer.md)

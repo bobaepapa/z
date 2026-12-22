@@ -25,10 +25,10 @@ jobs:
           node --version
           clang --version
       - name: Test interpreter and native binaries
-        run: node --test test.mjs analyze.test.mjs z.test.mjs
+        run: node --test test.mjs analyze.test.mjs zera.test.mjs
       - name: Build and run both examples
         run: |
-          ./z build crc16.z -o crc16
-          ./z build analyzer.z -o analyzer
+          ./zera build crc16.zr -o crc16
+          ./zera build analyzer.zr -o analyzer
           test "$(./crc16 010300000002)" = 0x0BC4
           ./analyzer examples/sample.log

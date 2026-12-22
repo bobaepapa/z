@@ -1,19 +1,19 @@
-# Z
+# Zera
 
 **A programming language written and edited by AI agents, not by hand.**
 (AI 에이전트가 작성하고 수정하는 프로그래밍 언어)
 
 [![Linux](https://github.com/bobaepapa/zera/actions/workflows/linux.yml/badge.svg)](https://github.com/bobaepapa/zera/actions/workflows/linux.yml) · Alpha · [MIT](LICENSE)
 
-A Z program is a typed graph stored as JSON. An agent looks up one node by ID, changes it, and gets the edit checked before the file is saved. The same program compiles to a native binary.
+A Zera program is a typed graph stored as JSON. An agent looks up one node by ID, changes it, and gets the edit checked before the file is saved. The same program compiles to a native binary.
 
 ## Background
 
 In 2016, AlphaGo beat Lee Sedol, one of the greatest Go players in the world. It had learned from human games, and people could still study and debate its moves. In 2017 came AlphaGo Zero, trained only by playing against itself, with no human games at all. It beat the version that had defeated Lee **100 to 0**. Its play was far beyond human strength, and its moves were often hard for people to explain.
 
-Programming languages today are like the first AlphaGo: built on human experience. They evolved to be convenient for people and to prevent human mistakes. Z started from the expectation that a different kind of language is coming: **one made only for AI agents.**
+Programming languages today are like the first AlphaGo: built on human experience. They evolved to be convenient for people and to prevent human mistakes. Zera started from the expectation that a different kind of language is coming: **one made only for AI agents.**
 
-## Why Z
+## Why Zera
 
 Human-friendly syntax and reusable abstractions save people typing and rewriting. If an agent does the writing, the costs change.
 
@@ -23,11 +23,11 @@ Human-friendly syntax and reusable abstractions save people typing and rewriting
 | One portable implementation saves effort | Generating one per target may be cheap |
 | Errors are explained in prose | Errors should name the exact node to fix |
 
-Z tests whether a language designed for the right-hand column is actually better. **That is still an open question**, and the roadmap is built to answer it early.
+Zera tests whether a language designed for the right-hand column is actually better. **That is still an open question**, and the roadmap is built to answer it early.
 
 ## Goals
 
-The first goal is to replace existing languages with Z in two areas: **systems programming** and **backend development**.
+The first goal is to replace existing languages with Zera in two areas: **systems programming** and **backend development**.
 
 | Goal | How we measure it |
 |---|---|
@@ -36,15 +36,15 @@ The first goal is to replace existing languages with Z in two areas: **systems p
 | Fast programs | Run time and peak memory on the real target |
 | Same behavior everywhere | One set of checks, run on every target |
 
-The aim is practical: replace existing languages early, one real workload at a time. Z starts with a single workload, compares it with an existing language, and expands only when the results justify it. The [roadmap](#roadmap) breaks this into milestones, each with a condition for moving on.
+The aim is practical: replace existing languages early, one real workload at a time. Zera starts with a single workload, compares it with an existing language, and expands only when the results justify it. The [roadmap](#roadmap) breaks this into milestones, each with a condition for moving on.
 
 ## What works today
 
 | Part | Status |
 |---|---|
 | Graph editing | Read or replace an existing node by ID. Types, references and cycles are checked before saving. |
-| CRC-16 program | [crc16.z](crc16.z) runs in the interpreter or as a native binary built through LLVM IR. |
-| Log analyzer | [analyzer.z](analyzer.z) matches Modbus RTU requests with responses and reports errors and latency. |
+| CRC-16 program | [crc16.zr](crc16.zr) runs in the interpreter or as a native binary built through LLVM IR. |
+| Log analyzer | [analyzer.zr](analyzer.zr) matches Modbus RTU requests with responses and reports errors and latency. |
 | Reference | [analyze.mts](analyze.mts) implements the same analyzer in TypeScript. Tests compare the two. |
 
 **Current limits**
@@ -62,33 +62,33 @@ Requires Node.js 26 and clang with C headers and a linker.
 git clone https://github.com/bobaepapa/zera.git && cd zera
 
 # Run, then build a native binary
-./z run crc16.z 010300000002             # 0x0BC4
-./z build analyzer.z -o analyzer
-./analyzer examples/sample.log           # JSON report
+./zera run crc16.zr 010300000002             # 0x0BC4
+./zera build analyzer.zr -o analyzer
+./analyzer examples/sample.log               # JSON report
 
 # Read one node, edit a copy
-./z get crc16.z step.poly                # {"id":"step.poly","type":"u16","instruction":["u16",40961]}
-cp crc16.z demo.z
-./z set demo.z main.seed '["u16",0]'
+./zera get crc16.zr step.poly                # {"id":"step.poly","type":"u16","instruction":["u16",40961]}
+cp crc16.zr demo.zr
+./zera set demo.zr main.seed '["u16",0]'
 
 # Test
-node --test test.mjs analyze.test.mjs z.test.mjs
+node --test test.mjs analyze.test.mjs zera.test.mjs
 ```
 
 A rejected edit leaves the file unchanged and exits with code 2:
 
 ```console
-$ ./z set demo.z step.feedback '["xor","odd","poly"]'
+$ ./zera set demo.zr step.feedback '["xor","odd","poly"]'
 {"error":"step.feedback: odd must be u16"}
 ```
 
 ## How it works
 
 ```text
-crc16.z ────── check ──┬── interpreter
+crc16.zr ───── check ──┬── interpreter
                        └── LLVM IR ──┐
                                      ├── clang ── native binary
-analyzer.z ─── check ───── C rules ──┤
+analyzer.zr ── check ───── C rules ──┤
 watch.h (log parser and runtime) ────┘
 ```
 
@@ -99,11 +99,11 @@ Each stage has an exit condition. The next stage starts only when it is met.
 | Stage | Build | Done when |
 |---|---|---|
 | **0. Alpha** ✅ | Graph checks, interpreter, native build, log analyzer | Native and TypeScript analyzers agree on the test suite |
-| **1. Editable language** ← next | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be written in `analyzer.z` alone, with no compiler or runtime change |
-| **2. Edit-cost experiment** | The same change requests given to agents in Z and TypeScript | Results are published, including failures, and we decide whether to continue, redesign or stop |
+| **1. Editable language** ← next | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be written in `analyzer.zr` alone, with no compiler or runtime change |
+| **2. Edit-cost experiment** | The same change requests given to agents in Zera and TypeScript | Results are published, including failures, and we decide whether to continue, redesign or stop |
 | **3. Systems programming** | Replay of sanitized field logs, Linux benchmarks, long-running input | Results match independently labeled logs and memory stays bounded |
 | **4. Backend development** | A live monitoring service using the same rules | Live and replayed results match, including after reconnects and overload |
-| **5. Self-hosting** | The Z compiler written in Z | The compiler builds itself and passes the same tests |
+| **5. Self-hosting** | The Zera compiler written in Zera | The compiler builds itself and passes the same tests |
 
 ### Stages 1 and 2, step by step
 
@@ -111,9 +111,9 @@ Each stage has an exit condition. The next stage starts only when it is met.
 2. **Complete the edit commands.** Support adding and removing nodes, and editing rules, state, totals and reports.
 3. **Write the experiment down first.** Fix the change requests, hidden tests, token accounting and decision thresholds before any run. Include changes that stage 1 was not designed around.
 4. **Run it fairly.** Use the same model, tools, time limit and starting commit. Use a fresh session for each run, alternate the order and repeat.
-5. **Decide.** Count compiler and runtime changes as part of Z's cost, and compare only correct results.
+5. **Decide.** Count compiler and runtime changes as part of Zera's cost, and compare only correct results.
 
-Stage 1 comes first because today's Z cannot express per-device statistics. Running the experiment now would measure compiler work instead of editing cost.
+Stage 1 comes first because today's Zera cannot express per-device statistics. Running the experiment now would measure compiler work instead of editing cost.
 
 ## Learn more
 

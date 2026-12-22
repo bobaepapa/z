@@ -79,7 +79,7 @@ export function build(sources: string[], output: string, program: Record<string,
   %value = zext i16 %result to i32
   ret i32 %value
 }`);
-  const dir = mkdtempSync(join(dirname(target), '.z-build-'));
+  const dir = mkdtempSync(join(dirname(target), '.zera-build-'));
   try {
     const ir = join(dir, 'program.ll');
     const binary = join(dir, 'program');

@@ -1,4 +1,4 @@
-# Z v0.1 log analyzer benchmark · Z v0.1 로그 분석기 비교 기준
+# Zera v0.1 log analyzer benchmark · Zera v0.1 로그 분석기 비교 기준
 
 ## Input and output · 입력과 출력
 

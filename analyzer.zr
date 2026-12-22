@@ -1,6 +1,6 @@
 {
   "stream": "watch",
-  "checksum": "crc16.z",
+  "checksum": "crc16.zr",
   "state": ["pending", "sent", "slot", "unit", "fn", "expected"],
   "totals": ["requests", "responses", "exceptions", "timeouts", "crcErrors", "malformed", "unmatched", "dropped", "unsupported", "total", "maximum"],
   "nodes": {
