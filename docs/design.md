@@ -68,6 +68,95 @@ In [analyzer.zr](../analyzer.zr), `stream: "watch"` consumes one event per line.
 - `report` produces JSON from totals at EOF. A zero denominator in `ratio` or a zero first argument in `when` yields null.<br>
   `report`는 파일 끝에서 전체 집계값으로 JSON을 만든다. `ratio`의 분모가 0이거나 `when`의 첫 값이 0이면 null을 출력한다.
 
+### Keyed tables (draft) · 키별 표 (초안)
+
+> Not implemented. This section proposes the format for stage 1 of the roadmap.<br>
+> 아직 구현하지 않았다. 로드맵 1단계에서 구현할 형식을 제안한다.
+
+`state` is per channel and `totals` is per file. A table keeps u64 values for each key that appears in the log. This example counts requests by Modbus function code. Existing rules and fields are omitted.
+
+`state`는 채널마다, `totals`는 파일 전체에 하나씩 값을 둔다. 표는 로그에 나온 키마다 u64 값을 따로 저장한다. 아래는 Modbus function code별로 요청을 세는 예다. 기존 규칙과 필드는 생략했다.
+
+```json
+{
+  "tables": {
+    "functions": {
+      "keys": {"code": "u64"},
+      "values": ["requests", "responses", "timeouts", "total"],
+      "limit": 256
+    }
+  },
+  "rules": [
+    ["silence", "paired", {
+      "functions": {"key": ["state.fn"], "set": {"timeouts": ["add", "functions.timeouts", 1]}}
+    }],
+    ["tx", true, {
+      "functions": {"key": ["b1"], "set": {"requests": ["add", "functions.requests", 1]}}
+    }],
+    ["rx", true, {
+      "functions": {"key": ["state.fn"], "set": {
+        "responses": ["add", "functions.responses", 1],
+        "total": ["add", "functions.total", "elapsed"]
+      }}
+    }]
+  ],
+  "report": {
+    "byFunction": ["rows", "functions", {
+      "code": "functions.code",
+      "requests": "functions.requests",
+      "timeouts": "functions.timeouts",
+      "averageMs": ["ratio", "functions.total", "functions.responses"]
+    }]
+  }
+}
+```
+
+With these entries added to the analyzer, the [sample log](../examples/sample.log) should add this field to the report:
+
+분석기에 이 항목들을 추가하면 [합성 로그](../examples/sample.log)의 보고서에 다음 필드가 추가되어야 한다.
+
+```json
+{"byFunction":[{"code":3,"requests":3,"timeouts":0,"averageMs":30},{"code":4,"requests":2,"timeouts":1,"averageMs":50}]}
+```
+
+**Declaration · 선언**
+
+- `keys` lists one or more key columns in order. A column is `u64` or `text`. The only `text` value is the event's `channel`, which can be used only as a key.<br>
+  `keys`에는 키 열을 순서대로 하나 이상 적는다. 타입은 `u64` 또는 `text`다. `text`로 쓸 수 있는 값은 이벤트의 `channel`뿐이며 키로만 쓴다.
+- `values` lists u64 columns that start at zero. Key and value names must differ within a table. A table name cannot match a total, node or built-in name.<br>
+  `values`에는 0에서 시작하는 u64 열을 적는다. 한 표 안에서 키와 값의 이름은 서로 달라야 한다. 표 이름은 `totals`, 노드, 기본 제공 이름과 겹칠 수 없다.
+- `limit` is required and sets the maximum number of rows, from 1 to 65535.<br>
+  `limit`은 반드시 적는다. 최대 행 수이며 범위는 1~65535다.
+
+**Updates · 갱신**
+
+- Each rule names the row it updates, because the same key can come from different places. The function code is `b1` in a request but `state.fn` when no response arrives.<br>
+  갱신할 행의 키는 규칙마다 지정한다. 같은 키라도 이벤트에 따라 값을 읽는 곳이 다르기 때문이다. function code는 요청에서는 `b1`, 무응답에서는 `state.fn`에 있다.
+- `key` has one expression per key column. The first update to a key creates its row. A rule can update one row per table.<br>
+  `key`에는 키 열마다 식을 하나씩 적는다. 처음 나온 키를 갱신하면 행이 생긴다. 규칙 하나는 표마다 한 행만 갱신할 수 있다.
+- `table.column` refers to the selected row and is valid only inside `set`. Nodes, predicates and `key` cannot read tables. As with totals, expressions read values from the start of the event, even after a `continue` rule.<br>
+  `표.열`은 선택한 행의 값이며 `set` 안에서만 쓸 수 있다. 노드, 조건, `key`에서는 표를 읽을 수 없다. `totals`와 마찬가지로 `continue` 규칙을 거친 뒤에도 이벤트 시작 시점의 값을 읽는다.
+- `reset` does not clear tables. Rows last until the end of the file, so a gap in the log does not erase statistics.<br>
+  `reset`은 표를 지우지 않는다. 행은 파일 끝까지 남으므로 로그가 누락돼도 통계는 유지된다.
+- Adding a row beyond `limit` stops the program with exit code 2. It names the table and log line on stderr and prints no report.<br>
+  행 수가 `limit`을 넘으면 종료 코드 2로 끝낸다. stderr에 표 이름과 로그 행 번호를 쓰고 보고서는 출력하지 않는다.
+
+**Report · 출력**
+
+- `rows` prints an array with one object per row, or `[]` for an empty table. Its fields can use the row's columns, totals, `ratio` and `when`.<br>
+  `rows`는 행마다 객체 하나를 담은 배열을 출력한다. 표가 비어 있으면 `[]`이다. 각 필드에는 그 행의 열과 `totals`, `ratio`, `when`을 쓸 수 있다.
+- Rows are sorted by key columns in declaration order. `u64` keys sort by value. `text` keys sort by numeric value, then by length, so channels `1`, `01`, `2` and `10` appear in that order and `1` and `01` stay separate.<br>
+  행은 선언한 키 열 순서로 정렬한다. `u64`는 값 순이다. `text`는 숫자로 읽은 값, 길이 순이다. 채널은 `1`, `01`, `2`, `10` 순으로 나오며 `1`과 `01`은 서로 다른 키다.
+- A `text` column prints as a JSON string. An event without a channel uses a `null` key, which sorts first.<br>
+  `text` 열은 JSON 문자열로 출력한다. 채널이 없는 이벤트의 키는 `null`이며 맨 앞에 온다.
+
+**Not covered yet · 아직 정하지 않은 것**
+
+- IDs and commands for editing tables, rules and report fields. They will be designed with the other edit commands.<br>
+  표, 규칙, 보고서 필드를 가리키는 ID와 수정 명령. 나머지 수정 명령과 함께 설계한다.
+- Removing rows before the end of the file. The live monitoring service in stage 4 will need it.<br>
+  파일이 끝나기 전에 행을 지우는 방법. 4단계의 실시간 모니터링 서비스에서 필요하다.
+
 ### Graph execution · 첫 실행 모델
 
 A JSON object maps block names to sets of named instructions. Refer to nodes as `block.name` externally or by local name within a block. Declaration order is arbitrary. Each block returns an unsigned 16-bit integer through `result`.
