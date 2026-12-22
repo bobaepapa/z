@@ -240,3 +240,190 @@ test('stream ratios print like JavaScript and unused helpers do not warn', t => 
     assert.equal(result.stdout.trim(), JSON.stringify(expected));
   }
 });
+
+function streamFiles(t) {
+  const dir = mkdtempSync(join(tmpdir(), 'zera-tables-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  copyFileSync(join(import.meta.dirname, 'crc16.zr'), join(dir, 'crc16.zr'));
+  const file = join(dir, 'program.zr');
+  const log = join(dir, 'input.log');
+  function write(program) {
+    writeFileSync(file, JSON.stringify(program));
+  }
+  return {
+    check(program) {
+      write(program);
+      return zera('check', file);
+    },
+    run(program, lines) {
+      write(program);
+      writeFileSync(log, lines.map(line => line + '\n').join(''));
+      return zera('run', file, log);
+    },
+  };
+}
+
+function readAnalyzer() {
+  return JSON.parse(readFileSync(join(import.meta.dirname, 'analyzer.zr'), 'utf8'));
+}
+
+function polls(...channels) {
+  return channels.map(channel => 'watch CH' + channel + '/slot1 POLL ESP_OK');
+}
+
+function channelProgram() {
+  return {
+    stream: 'watch', checksum: 'crc16.zr', state: ['seen'], totals: ['lines'],
+    tables: { channels: { keys: { name: 'text' }, values: ['events', 'copy'], limit: 8 } },
+    nodes: { next: ['add', 'lines', 1] },
+    rules: [['poll', true, {
+      lines: 'next', channels: { key: ['channel'], set: { events: ['add', 'channels.events', 1] } },
+    }]],
+    report: { rows: ['rows', 'channels', { name: 'channels.name', events: 'channels.events' }] },
+  };
+}
+
+test('a table keyed by function code adds the documented report field', t => {
+  const program = readAnalyzer();
+  program.tables = {
+    functions: { keys: { code: 'u64' }, values: ['requests', 'responses', 'timeouts', 'total'], limit: 256 },
+  };
+  function update(kind, total, key, set) {
+    const rule = program.rules.find(rule => rule[0] === kind && Object.hasOwn(rule[2], total));
+    rule[2].functions = { key: [key], set };
+  }
+  update('silence', 'timeouts', 'state.fn', { timeouts: ['add', 'functions.timeouts', 1] });
+  update('tx', 'requests', 'b1', { requests: ['add', 'functions.requests', 1] });
+  update('rx', 'responses', 'state.fn', {
+    responses: ['add', 'functions.responses', 1], total: ['add', 'functions.total', 'elapsed'],
+  });
+  program.report.byFunction = ['rows', 'functions', {
+    code: 'functions.code', requests: 'functions.requests', timeouts: 'functions.timeouts',
+    averageMs: ['ratio', 'functions.total', 'functions.responses'],
+  }];
+  const sample = readFileSync(join(import.meta.dirname, 'examples/sample.log'), 'utf8').trimEnd().split('\n');
+  const result = streamFiles(t).run(program, sample);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, 'line 8: CRC CH1/slot1 RX\n');
+  const original = zera('run', 'analyzer.zr', 'examples/sample.log').stdout.trim();
+  assert.equal(result.stdout.trim(), original.slice(0, -1) +
+    ',"byFunction":[{"code":3,"requests":3,"timeouts":0,"averageMs":30},{"code":4,"requests":2,"timeouts":1,"averageMs":50}]}');
+});
+
+test('text keys keep leading zeros, sort numerically and put events without a channel first', t => {
+  const program = channelProgram();
+  program.rules.push(['gap', true, { channels: { key: ['channel'], set: {} } }]);
+  const long = '1' + '0'.repeat(30);
+  const result = streamFiles(t).run(program, [...polls('10', long, '2', '01', '1', '01'), 'watch: dropped=1']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(result.stderr, '');
+  assert.equal(result.stdout.trim(), JSON.stringify({ rows: [
+    { name: null, events: 0 }, { name: '1', events: 1 }, { name: '01', events: 2 },
+    { name: '2', events: 1 }, { name: '10', events: 1 }, { name: long, events: 1 },
+  ] }));
+});
+
+test('table rows survive reset and rules read values from the start of the event', t => {
+  const program = channelProgram();
+  program.rules[0].push('continue');
+  program.rules.push(['poll', true, {
+    channels: { key: ['channel'], set: { copy: 'channels.events' } },
+  }, 'reset']);
+  program.report.rows[2].copy = 'channels.copy';
+  const files = streamFiles(t);
+  for (const [events, copy] of [[1, 0], [3, 2]]) {
+    const result = files.run(program, polls(...Array(events).fill('1')));
+    assert.equal(result.status, 0, result.stderr);
+    assert.deepEqual(JSON.parse(result.stdout).rows, [{ name: '1', events, copy }]);
+  }
+});
+
+test('exceeding a table limit stops without a report', t => {
+  const program = channelProgram();
+  program.tables.channels.limit = 2;
+  const files = streamFiles(t);
+  const full = files.run(program, polls('1', '2', '1'));
+  assert.equal(full.status, 0, full.stderr);
+  assert.deepEqual(JSON.parse(full.stdout).rows, [{ name: '1', events: 2 }, { name: '2', events: 1 }]);
+  const over = files.run(program, polls('1', '2', '1', '3'));
+  assert.equal(over.status, 2);
+  assert.equal(over.stdout, '');
+  assert.equal(over.stderr, 'line 4: table channels exceeds limit 2\n');
+});
+
+test('empty and unused tables build without warnings', t => {
+  const files = streamFiles(t);
+  const unused = channelProgram();
+  delete unused.rules[0][2].channels;
+  unused.report = { lines: 'lines' };
+  const constant = channelProgram();
+  constant.report.rows[2] = { lines: 'lines' };
+  for (const [program, lines, expected] of [
+    [channelProgram(), [], '{"rows":[]}'],
+    [unused, polls('1'), '{"lines":1}'],
+    [constant, polls('1', '2'), '{"rows":[{"lines":2},{"lines":2}]}'],
+  ]) {
+    const result = files.run(program, lines);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.equal(result.stdout.trim(), expected);
+  }
+});
+
+test('table errors name the table, rule, node or report field', t => {
+  const files = streamFiles(t);
+  assert.equal(files.check(channelProgram()).status, 0);
+  const other = { keys: { id: 'u64' }, values: ['count'], limit: 1 };
+  const rename = name => program => { program.tables[name] = other; };
+  const update = change => program => { change(program.rules[0][2].channels, program); };
+  for (const [edit, expected] of [
+    [program => { program.tables = {}; }, /^tables: /],
+    [program => { program.tables.channels.extra = 1; }, /^tables\.channels: /],
+    [program => { delete program.tables.channels.limit; }, /^tables\.channels: /],
+    [program => { program.tables.channels.keys = {}; }, /^tables\.channels: /],
+    [program => { program.tables.channels.keys.name = 'bool'; }, /^tables\.channels: /],
+    [program => { program.tables.channels.values = ['events', 'events']; }, /^tables\.channels: /],
+    [program => { program.tables.channels.values.push('name'); }, /^tables\.channels: /],
+    ...[0, 65536, 1.5, '8'].map(limit => [program => { program.tables.channels.limit = limit; }, /^tables\.channels: /]),
+    ...['lines', 'next', 'length', 'b0', 'channel', 'state', 'a-b'].map(name => [rename(name), RegExp('^tables\\.' + name + ': ')]),
+    [program => { program.totals.push('channel'); }, /^Reserved name: channel/],
+    [program => { program.nodes.channel = 1; }, /^Reserved name: channel/],
+    [update(value => { value.extra = 1; }), /^rules\[0\]: /],
+    [update(value => { delete value.set; }), /^rules\[0\]: /],
+    [update(value => { value.key = []; }), /^rules\[0\]: /],
+    [update(value => { value.key = ['slot']; }), /^rules\[0\]: /],
+    [update((value, program) => { program.tables.channels.keys.name = 'u64'; }), /^rules\[0\]: /],
+    [update((value, program) => {
+      program.tables.channels.keys.name = 'u64';
+      value.key = ['channels.events'];
+    }), /^rules\[0\]: /],
+    [update(value => { value.set = []; }), /^rules\[0\]: /],
+    [update(value => { value.set.name = 1; }), /^rules\[0\]: /],
+    [update(value => { value.set.missing = 1; }), /^rules\[0\]: /],
+    [update(value => { value.set.copy = 'channels.name'; }), /^rules\[0\]: /],
+    [update(value => { value.set.copy = 'channel'; }), /^rules\[0\]: /],
+    [update((value, program) => {
+      program.tables.other = other;
+      value.set.copy = 'other.count';
+    }), /^rules\[0\]: /],
+    [program => { program.rules[0][1] = ['ge', 'channels.events', 1]; }, /^rules\[0\]: /],
+    [program => { program.rules[0][2].lines = 'channels.events'; }, /^rules\[0\]: /],
+    [update((value, program) => {
+      program.nodes.events = ['add', 'channels.events', 1];
+      value.set.events = 'events';
+    }), /^nodes\.events: /],
+    [program => { program.report.events = 'channels.events'; }, /^report\.events: /],
+    [program => { program.report.rows[1] = 'missing'; }, /^report\.rows: /],
+    [program => { program.report.rows.pop(); }, /^report\.rows: /],
+    [program => { program.report.rows[2] = {}; }, /^report\.rows: /],
+    [program => { program.report.rows[2].name = ['add', 'channels.name', 1]; }, /^report\.rows\.name: /],
+    [program => { program.report.rows[2].name = ['when', 1, 'channels.name']; }, /^report\.rows\.name: /],
+    [program => { program.report.rows[2].inner = program.report.rows.slice(0, 2).concat({ n: 'lines' }); }, /^report\.rows\.inner: /],
+  ]) {
+    const program = channelProgram();
+    edit(program);
+    const result = files.check(program);
+    assert.equal(result.status, 2, edit.toString());
+    assert.match(JSON.parse(result.stderr).error, expected);
+  }
+});

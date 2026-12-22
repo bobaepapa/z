@@ -1,17 +1,39 @@
-type Expr = { code: string; type: 'bool' | 'u64' };
+type Expr = { code: string; type: 'bool' | 'u64' | 'text' };
 type Fields = Record<string, unknown>;
+type Table = { keys: [string, 'u64' | 'text'][]; values: string[] };
+
+function object(value: unknown): value is Fields {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function exact(value: unknown, keys: string[]): value is Fields {
+  return object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+function identifiers(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length > 0 && new Set(value).size === value.length &&
+    value.every(key => typeof key === 'string' && /^[a-zA-Z_]\w*$/.test(key));
+}
 
 function fields(value: unknown, name: string): Fields {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error('Expected object: ' + name);
-  return value as Fields;
+  if (!object(value)) throw Error('Expected object: ' + name);
+  return value;
 }
 
 function names(value: unknown, name: string): string[] {
-  if (!Array.isArray(value) || !value.length || new Set(value).size !== value.length ||
-      !value.every(key => typeof key === 'string' && /^[a-zA-Z_]\w*$/.test(key))) {
-    throw Error('Invalid names: ' + name);
-  }
+  if (!identifiers(value)) throw Error('Invalid names: ' + name);
   return value;
+}
+
+function columns(name: string, table: Table, row: string, values: string): Map<string, Expr> {
+  const result = new Map<string, Expr>();
+  for (const [i, [key, type]] of table.keys.entries()) {
+    result.set(name + '.' + key, { code: row + '->keys[' + i + '].' + (type === 'text' ? 'text' : 'number'), type });
+  }
+  for (const [i, key] of table.values.entries()) {
+    result.set(name + '.' + key, { code: row + '->' + values + '[' + i + ']', type: 'u64' });
+  }
+  return result;
 }
 
 const operators = new Map([
@@ -26,7 +48,7 @@ export function streamDriver(program: Fields) {
   const report = fields(program.report, 'report');
   const rules = program.rules;
   if (program.stream !== 'watch' || !Array.isArray(rules) || !rules.length) throw Error('Invalid watch program');
-  const allowed = ['stream', 'checksum', 'state', 'totals', 'nodes', 'rules', 'report'];
+  const allowed = ['stream', 'checksum', 'state', 'totals', 'tables', 'nodes', 'rules', 'report'];
   for (const key of Object.keys(program)) if (!allowed.includes(key)) throw Error('Unknown field: ' + key);
   const variables = new Map<string, Expr>();
   const writable = new Map<string, string>();
@@ -49,11 +71,43 @@ export function streamDriver(program: Fields) {
     if (variables.has(key)) throw Error('Reserved name: ' + key);
     variables.set(key, { code: 'e.' + key, type: key === 'invalid' || key === 'crcOk' ? 'bool' : 'u64' });
   }
+  if (variables.has('channel')) throw Error('Reserved name: channel');
   let reporting = false;
   let location = '';
   function fail(reason: string): never {
     throw Error(location + ': ' + reason);
   }
+  const tables = new Map<string, Table>();
+  if (Object.hasOwn(program, 'tables')) {
+    const declared = program.tables;
+    if (!object(declared) || !Object.keys(declared).length) throw Error('tables: Expected nonempty object');
+    for (const [name, table] of Object.entries(declared)) {
+      location = 'tables.' + name;
+      if (!identifiers([name])) fail('Invalid table name');
+      if (variables.has(name) || Object.hasOwn(nodes, name) || /^b\d+$/.test(name) || ['channel', 'state'].includes(name)) {
+        fail('Reserved name: ' + name);
+      }
+      if (!exact(table, ['keys', 'values', 'limit'])) fail('Expected exactly keys, values and limit');
+      const { keys, values, limit } = table;
+      if (!object(keys) || !identifiers(Object.keys(keys))) fail('Invalid names: keys');
+      const types: Table['keys'] = [];
+      for (const [key, type] of Object.entries(keys)) {
+        if (type !== 'u64' && type !== 'text') fail('Expected u64 or text: keys.' + key);
+        types.push([key, type]);
+      }
+      if (!identifiers(values)) fail('Invalid names: values');
+      const duplicate = values.find(key => Object.hasOwn(keys, key));
+      if (duplicate !== undefined) fail('Duplicate column: ' + duplicate);
+      if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1 || limit > 65535) {
+        fail('Expected limit from 1 to 65535');
+      }
+      tables.set(name, { keys: types, values });
+      const text = types.map(([, type]) => type === 'text' ? 't' : 'u').join('');
+      lines.push('static Table table_' + name + ' __attribute__((unused)) = {.name = "' + name + '", .types = "' + text +
+        '", .keys = ' + types.length + ', .values = ' + values.length + ', .limit = ' + limit + '};');
+    }
+  }
+  let row: Map<string, Expr> | undefined;
   const visiting = new Set<string>();
   const definitions: string[] = [];
   const nodeTypes = new Map<string, string>();
@@ -64,6 +118,8 @@ export function streamDriver(program: Fields) {
       return { code: String(value) + 'ULL', type: 'u64' };
     }
     if (typeof value === 'string') {
+      const column = row?.get(value);
+      if (column) return column;
       const known = variables.get(value);
       if (known) {
         if (reporting || !writable.has(value)) return known;
@@ -78,10 +134,11 @@ export function streamDriver(program: Fields) {
       if (!Object.hasOwn(nodes, value)) fail('Unknown reference: ' + value);
       if (visiting.has(value)) fail('cycle through nodes.' + value);
       visiting.add(value);
-      const caller = location;
+      const caller = { location, row };
       location = 'nodes.' + value;
+      row = undefined;
       const result = expression(nodes[value]);
-      location = caller;
+      ({ location, row } = caller);
       visiting.delete(value);
       const code = 'n_' + value;
       definitions.push('  const ' + (result.type === 'bool' ? 'bool' : 'uint64_t') + ' ' + code + ' = ' + result.code + ';');
@@ -109,11 +166,35 @@ export function streamDriver(program: Fields) {
     return result.code;
   }
   for (const key of names(Object.keys(nodes), 'nodes')) {
-    if (variables.has(key) || /^b\d+$/.test(key)) throw Error('Reserved name: ' + key);
+    if (variables.has(key) || key === 'channel' || /^b\d+$/.test(key)) throw Error('Reserved name: ' + key);
   }
   const conditions = new Map(['gap', 'poll', 'broken', 'silence', 'tx', 'rx'].map(kind => [kind, 'e.kind == ' + kind.toUpperCase()]));
   conditions.set('frame', '(e.kind == TX || e.kind == RX)');
   const actions: string[] = [];
+  function updateTable(name: string, table: Table, update: unknown) {
+    if (!exact(update, ['key', 'set'])) fail('Expected exactly key and set: ' + name);
+    const { key, set } = update;
+    if (!Array.isArray(key) || key.length !== table.keys.length) {
+      fail('Expected ' + table.keys.length + ' key values: ' + name);
+    }
+    const keyValues = table.keys.map(([column, type], i) => {
+      if (type === 'u64') return '{.number = ' + typed(key[i], 'u64') + '}';
+      if (key[i] !== 'channel') fail('Expected channel: ' + name + '.' + column);
+      return '{.text = e.channel}';
+    });
+    if (!object(set)) fail('Expected object: ' + name + '.set');
+    const assignments = Object.entries(set);
+    const local = 'row_' + name;
+    actions.push('    ' + (assignments.length ? 'Row *' + local + ' = ' : '') +
+      'select_row(&table_' + name + ', e.line, (const Key[]){' + keyValues.join(', ') + '});');
+    row = columns(name, table, local, 'old');
+    for (const [column, value] of assignments) {
+      const index = table.values.indexOf(column);
+      if (index < 0) fail('Unknown value column: ' + name + '.' + column);
+      actions.push('    ' + local + '->values[' + index + '] = ' + typed(value, 'u64') + ';');
+    }
+    row = undefined;
+  }
   for (const [index, rule] of rules.entries()) {
     location = 'rules[' + index + ']';
     if (!Array.isArray(rule) || rule.length < 3 || rule.length > 4) fail('Invalid rule');
@@ -122,6 +203,11 @@ export function streamDriver(program: Fields) {
     actions.push('  if (' + conditions.get(kind) + ' && ' + typed(predicate, 'bool') + ') {');
     const assignments = Object.entries(fields(updates, location + '.updates'));
     for (const [key, value] of assignments) {
+      const table = tables.get(key);
+      if (table) {
+        updateTable(key, table, value);
+        continue;
+      }
       if (!writable.has(key)) fail('Unknown destination: ' + key);
       actions.push('    ' + writable.get(key) + ' = ' + typed(value, 'u64') + ';');
     }
@@ -138,21 +224,48 @@ export function streamDriver(program: Fields) {
   reporting = true;
   variables.clear();
   for (const key of totals) variables.set(key, { code: 't_' + key, type: 'u64' });
+  function printField(value: unknown, indent: string) {
+    if (Array.isArray(value) && ['ratio', 'when'].includes(value[0]) && value.length === 3) {
+      const a = typed(value[1], 'u64');
+      const b = typed(value[2], 'u64');
+      if (value[0] === 'ratio') lines.push(indent + 'if (' + b + ') put_ratio((double)' + a + ' / ' + b + ');');
+      else lines.push(indent + 'if (' + a + ') printf("%" PRIu64, (uint64_t)' + b + ');');
+      lines.push(indent + 'else fputs("null", stdout);');
+      return;
+    }
+    const column = typeof value === 'string' ? row?.get(value) : undefined;
+    if (column?.type === 'text') lines.push(indent + 'put_text(' + column.code + ');');
+    else lines.push(indent + 'printf("%" PRIu64, (uint64_t)' + typed(value, 'u64') + ');');
+  }
+  function printRows(value: unknown[]) {
+    const [, name, rowFields] = value;
+    const table = typeof name === 'string' ? tables.get(name) : undefined;
+    if (value.length !== 3) fail('Expected ["rows", table, fields]');
+    if (!table) fail('Unknown table: ' + JSON.stringify(name));
+    if (!object(rowFields) || !identifiers(Object.keys(rowFields))) fail('Invalid row fields');
+    const caller = location;
+    row = columns(name as string, table, 'table_' + name + '.rows[i]', 'values');
+    lines.push("  putchar('[');", '  for (size_t i = 0; i < table_' + name + '.count; i++) {', '    fputs(i ? ",{" : "{", stdout);');
+    let comma = '';
+    for (const [key, field] of Object.entries(rowFields)) {
+      location = caller + '.' + key;
+      if (Array.isArray(field) && field[0] === 'rows') fail('rows cannot be nested');
+      lines.push('    fputs(' + JSON.stringify(comma + '"' + key + '":') + ', stdout);');
+      comma = ',';
+      printField(field, '    ');
+    }
+    lines.push("    putchar('}');", '  }', "  putchar(']');");
+    row = undefined;
+    location = caller;
+  }
   let comma = '';
   for (const key of names(Object.keys(report), 'report')) {
     location = 'report.' + key;
     const value = report[key];
     lines.push('  fputs(' + JSON.stringify(comma + '"' + key + '":') + ', stdout);');
     comma = ',';
-    if (Array.isArray(value) && ['ratio', 'when'].includes(value[0]) && value.length === 3) {
-      const a = typed(value[1], 'u64');
-      const b = typed(value[2], 'u64');
-      if (value[0] === 'ratio') lines.push('  if (' + b + ') put_ratio((double)' + a + ' / ' + b + ');');
-      else lines.push('  if (' + a + ') printf("%" PRIu64, (uint64_t)' + b + ');');
-      lines.push('  else fputs("null", stdout);');
-    } else {
-      lines.push('  printf("%" PRIu64, (uint64_t)' + typed(value, 'u64') + ');');
-    }
+    if (Array.isArray(value) && value[0] === 'rows') printRows(value);
+    else printField(value, '  ');
   }
   lines.push('  puts("}");', '}');
   return { driver: lines.join('\n') + '\n', nodeTypes };
