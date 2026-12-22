@@ -90,9 +90,9 @@ The alpha passed on macOS ARM64 and [Ubuntu 24.04 CI](https://github.com/bobaepa
 
 **1. Editable language / 수정할 수 있는 언어**
 
-Add keyed tables and commands that add, remove and edit every part of a program by ID. The stream format can now store and report values by key, but rules, tables and reports can be changed only by editing the file, so running the experiment first would measure whole-file edits instead of edits by ID. This stage is done when the statistics below can be written in `analyzer.zr` alone.
+Add keyed tables and commands that add, remove and edit every part of a program by ID. The stream format can now store and report values by key, but rules, tables and reports can be changed only by editing the file, so running the experiment first would measure whole-file edits instead of edits by ID. This stage is done when the statistics below can be added to `analyzer.zr` with the edit commands alone, without changing the compiler or runtime.
 
-키별로 값을 저장하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만든다. 이제 스트림 형식으로 키별 값을 저장하고 출력할 수 있다. 하지만 규칙, 표, 보고서는 파일을 직접 고쳐야 바꿀 수 있어서, 비교 실험을 먼저 하면 ID 단위 수정이 아니라 파일 전체 수정 비용을 재게 된다. 아래 통계를 `analyzer.zr`만 고쳐서 만들 수 있으면 완료다.
+키별로 값을 저장하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만든다. 이제 스트림 형식으로 키별 값을 저장하고 출력할 수 있다. 하지만 규칙, 표, 보고서는 파일을 직접 고쳐야 바꿀 수 있어서, 비교 실험을 먼저 하면 ID 단위 수정이 아니라 파일 전체 수정 비용을 재게 된다. 컴파일러와 런타임을 고치지 않고 수정 명령만으로 아래 통계를 `analyzer.zr`에 추가할 수 있으면 완료다.
 
 **2. Editing cost experiment / 수정 비용 비교**
 

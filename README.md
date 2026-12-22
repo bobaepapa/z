@@ -99,7 +99,7 @@ Each stage has an exit condition. The next stage starts only when it is met.
 | Stage | Build | Done when |
 |---|---|---|
 | **0. Alpha** ✅ | Graph checks, interpreter, native build, log analyzer | Native and TypeScript analyzers agree on the test suite |
-| **1. Editable language** ← next | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be written in `analyzer.zr` alone, with no compiler or runtime change |
+| **1. Editable language** ← next | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be added to `analyzer.zr` with the edit commands alone, with no compiler or runtime change |
 | **2. Edit-cost experiment** | The same change requests given to agents in Zera and TypeScript | Results are published, including failures, and we decide whether to continue, redesign or stop |
 | **3. Systems programming** | Replay of sanitized field logs, Linux benchmarks, long-running input | Results match independently labeled logs and memory stays bounded |
 | **4. Backend development** | A live monitoring service using the same rules | Live and replayed results match, including after reconnects and overload |
@@ -107,7 +107,7 @@ Each stage has an exit condition. The next stage starts only when it is met.
 
 ### Stages 1 and 2, step by step
 
-1. **Add keyed tables.** Let a program store and report values by a key such as channel and device address.
+1. **Add keyed tables.** ✅ Let a program store and report values by a key such as channel and device address.
 2. **Complete the edit commands.** Support adding and removing nodes, and editing rules, state, totals and reports.
 3. **Write the experiment down first.** Fix the change requests, hidden tests, token accounting and decision thresholds before any run. Include changes that stage 1 was not designed around.
 4. **Run it fairly.** Use the same model, tools, time limit and starting commit. Use a fresh session for each run, alternate the order and repeat.
