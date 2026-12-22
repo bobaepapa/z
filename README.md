@@ -23,6 +23,14 @@ Human-friendly syntax and reusable abstractions save people typing and rewriting
 | One portable implementation saves effort | Generating one per target may be cheap |
 | Errors are explained in prose | Errors should name the exact node to fix |
 
+Existing languages store a program as text files laid out for human readers. That can cost an agent at every step of a change:
+
+- **Finding the code.** Definitions, types and callers are often spread across files. An agent without the right context searches for them and reads surrounding code it will not change.
+- **Making the edit.** Common edit tools match exact text or line numbers. A small change means repeating nearby code, and the edit can fail if the text has shifted or appears twice.
+- **Checking the result.** The edit is usually saved first and checked later by a separate compiler or test run. One mistake can produce many errors, and each retry adds more output to read.
+
+Language servers and structured edit tools reduce some of these costs, but the source is still text. Zera makes the typed graph itself the source: an agent reads one node by ID, replaces it, and a rejected edit never reaches the file.
+
 Zera tests whether a language designed for the right-hand column is actually better. **That is still an open question**, and the roadmap is built to answer it early.
 
 ## Goals
