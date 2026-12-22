@@ -154,6 +154,87 @@ With these entries added to the analyzer, the [sample log](../examples/sample.lo
 - Removing rows before the end of the file. The live monitoring service in stage 4 will need it.<br>
   파일이 끝나기 전에 행을 지우는 방법. 4단계의 실시간 모니터링 서비스에서 필요하다.
 
+### Edit commands (draft) · 수정 명령 (초안)
+
+> Not implemented. This section proposes the rest of stage 1 of the roadmap.<br>
+> 아직 구현하지 않았다. 로드맵 1단계의 나머지 작업을 제안한다.
+
+Today `set` can replace only an existing node. Most real changes touch several parts at once, and each step alone is invalid. A new node is rejected as unused until something refers to it. `edit` therefore applies a list of changes and checks the program once at the end.
+
+지금의 `set`은 기존 노드만 바꿀 수 있다. 실제 수정은 대개 여러 곳을 함께 바꿔야 하고, 한 곳만 바꾼 상태는 검사를 통과하지 못한다. 예를 들어 새 노드는 다른 곳에서 참조하기 전까지 미사용 노드로 거부된다. 그래서 `edit`은 변경 목록을 모두 적용한 뒤 한 번만 검사한다.
+
+| Command / 명령 | Effect / 동작 |
+|---|---|
+| `get file` | List the IDs in each section<br>섹션별 ID 목록 출력 |
+| `get file id` | Print one part or a whole section<br>한 부분 또는 섹션 전체 출력 |
+| `set file id value` | Replace one existing part<br>기존 부분 하나를 교체 |
+| `edit file changes` | Apply several changes together. `-` reads them from stdin<br>여러 변경을 함께 적용. `-`이면 stdin에서 읽음 |
+
+This `edit` adds the function code statistics from the previous section:
+
+앞 절의 function code별 통계를 추가하는 `edit`은 다음과 같다.
+
+```json
+[
+  ["add", "tables.functions", {"keys": {"code": "u64"}, "values": ["requests", "responses", "timeouts", "total"], "limit": 256}],
+  ["add", "rules.timeout.set.functions", {"key": ["state.fn"], "set": {"timeouts": ["add", "functions.timeouts", 1]}}],
+  ["add", "rules.request.set.functions", {"key": ["b1"], "set": {"requests": ["add", "functions.requests", 1]}}],
+  ["add", "rules.response.set.functions", {"key": ["state.fn"], "set": {"responses": ["add", "functions.responses", 1], "total": ["add", "functions.total", "elapsed"]}}],
+  ["add", "report.byFunction", ["rows", "functions", {"code": "functions.code", "requests": "functions.requests", "timeouts": "functions.timeouts", "averageMs": ["ratio", "functions.total", "functions.responses"]}]]
+]
+```
+
+**Named rules · 규칙 이름**
+
+- Rules become an ordered object of named rules. An index would point to a different rule after an insertion, while a name stays the same. Errors use the name too.<br>
+  규칙은 이름을 붙여 순서가 있는 객체로 바꾼다. 번호로 가리키면 중간에 규칙을 넣을 때 다른 규칙을 가리키게 되지만 이름은 그대로다. 오류 메시지에도 이름을 쓴다.
+- A rule has `on` (event kind), `when` (predicate), `set` (updates) and an optional `then` (action). Their meaning does not change.<br>
+  규칙은 `on`(이벤트 종류), `when`(조건), `set`(변경할 값)과 선택 항목 `then`(동작)으로 쓴다. 각 항목의 동작은 지금과 같다.
+- The array form is no longer accepted. `analyzer.zr` and the examples in this document move to the new form together.<br>
+  배열 형식은 더 이상 받지 않는다. `analyzer.zr`과 이 문서의 예제도 함께 새 형식으로 바꾼다.
+
+```json
+{
+  "rules": {
+    "clear": {"on": "tx", "when": true, "set": {"state.pending": 0}, "then": "continue"},
+    "stray": {"on": "rx", "when": ["not", "matches"], "set": {"unmatched": ["add", "unmatched", 1]}}
+  }
+}
+```
+
+**IDs · ID**
+
+- An ID is the path of keys in the file, such as `nodes.paired`, `rules.request.when`, `tables.functions.limit` or `report.byFunction.code`. In a graph program it is a block (`step`) or a node (`step.poly`).<br>
+  ID는 파일 안의 키를 차례로 이은 경로다. 예를 들면 `nodes.paired`, `rules.request.when`, `tables.functions.limit`, `report.byFunction.code`다. 그래프 프로그램에서는 블록(`step`)이나 노드(`step.poly`)를 가리킨다.
+- `rules.request.set.state.pending` is the update to `state.pending`. `rules.request.set.functions.set.requests` is one column of a table update.<br>
+  `rules.request.set.state.pending`은 `state.pending`을 바꾸는 식이다. `rules.request.set.functions.set.requests`는 표 갱신에서 열 하나를 가리킨다.
+- `state.sent`, `totals.requests` and `tables.functions.values.total` name entries in lists. They can be added or removed but have no value.<br>
+  `state.sent`, `totals.requests`, `tables.functions.values.total`은 목록에 있는 이름이다. 추가하거나 삭제할 수 있지만 값은 없다.
+- An expression is replaced as a whole. Name a part as a node to edit it separately.<br>
+  식은 통째로 바꾼다. 식의 일부만 따로 고치려면 그 부분을 노드로 만든다.
+
+**Changes · 변경**
+
+- `["set", id, value]` replaces a part that exists. `["add", id, value]` creates one that does not. `["remove", id]` deletes one. List names use `["add", id]`.<br>
+  `["set", id, 값]`은 있는 부분을 바꾸고 `["add", id, 값]`은 없는 부분을 만든다. `["remove", id]`는 삭제한다. 목록의 이름은 `["add", id]`로 추가한다.
+- `add` puts the part at the end of its section. A fourth value names the sibling to insert before, because the first matching rule wins: `["add", "rules.slow", {...}, "request"]`.<br>
+  `add`는 해당 섹션의 맨 끝에 넣는다. 규칙은 먼저 맞는 것이 실행되므로 순서가 중요하다. 네 번째 값에 이름을 쓰면 그 항목 앞에 넣는다. 예: `["add", "rules.slow", {...}, "request"]`.
+- The first table creates the `tables` section and removing the last one deletes it.<br>
+  첫 표를 추가하면 `tables` 섹션이 생기고 마지막 표를 삭제하면 섹션도 없어진다.
+- Changes apply in order. The file is replaced only if all of them apply and the result passes every check. Otherwise it stays unchanged and the exit code is 2.<br>
+  변경은 적은 순서대로 적용한다. 모두 적용되고 결과가 검사를 통과해야 파일을 교체한다. 하나라도 실패하면 파일은 그대로이고 종료 코드는 2다.
+- A change that cannot be applied is reported by position and ID, such as `edit[2]: rules.request already exists`. A failed check names the part of the program, as it does now.<br>
+  적용할 수 없는 변경은 `edit[2]: rules.request already exists`처럼 순서와 ID로 알린다. 검사에서 실패하면 지금처럼 프로그램에서 문제가 있는 부분을 알린다.
+- Lines for parts that did not change stay the same, except for a trailing comma where a neighbor was added or removed.<br>
+  바꾸지 않은 부분의 줄은 그대로 둔다. 바로 뒤 항목을 추가하거나 삭제해서 줄 끝의 쉼표가 바뀌는 경우는 예외다.
+
+**Not covered yet · 아직 정하지 않은 것**
+
+- Renaming a part together with every reference to it.<br>
+  이름을 바꾸면서 참조하는 곳까지 함께 고치는 명령.
+- Listing the parts that refer to an ID.<br>
+  어떤 ID를 참조하는 곳을 모두 찾는 명령.
+
 ### Graph execution · 첫 실행 모델
 
 A JSON object maps block names to sets of named instructions. Refer to nodes as `block.name` externally or by local name within a block. Declaration order is arbitrary. Each block returns an unsigned 16-bit integer through `result`.
