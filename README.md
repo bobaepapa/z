@@ -5,7 +5,7 @@
 
 [![Linux](https://github.com/bobaepapa/zera/actions/workflows/linux.yml/badge.svg)](https://github.com/bobaepapa/zera/actions/workflows/linux.yml) · Alpha · [MIT](LICENSE)
 
-A Zera program is a typed graph stored as JSON. An agent looks up any part by ID, changes it, and gets the edit checked before the file is saved. The same program compiles to a native binary.
+A Zera program is a typed graph stored as JSON. An agent looks up any part by ID together with the definitions it uses, changes it, and gets the edit checked before the file is saved. The same program compiles to a native binary.
 
 ## Background
 
@@ -30,16 +30,19 @@ Existing languages store a program as text files laid out for human readers. Tha
 - **Making the edit.** Common edit tools match exact text or line numbers. A small change means repeating nearby code, and the edit can fail if the text has shifted or appears twice.
 - **Checking the result.** The edit is usually saved first and checked later by a separate compiler or test run. One mistake can produce many errors, and each retry adds more output to read.
 
-Language servers and structured edit tools reduce some of these costs, but the source is still text. Zera makes the typed graph itself the source: references are explicit IDs, an agent can read one node at a time, and a rejected edit never reaches the file. Listing everything that refers to an ID is [not supported yet](#what-works-today).
+Language servers and structured edit tools reduce some of these costs, but the source is still text. Zera makes the typed graph itself the source: references are explicit IDs, an agent can read one node at a time, and a rejected edit never reaches the file. One command returns a node, the definitions it uses and the IDs that use it, so the agent does not have to open files and trace names to learn what a change affects.
 
 Zera tests whether a language designed for the right-hand column is actually better. **That is still an open question**, and the roadmap is built to answer it early.
 
 ## Goals
 
-The first goal is to replace existing languages with Zera in two areas: **systems programming** and **backend development**.
+**The main design goal is context with minimal parsing.** Only agents work in Zera, so an agent should understand a part and what depends on it from one small query, without reading the rest of the program. Every later stage has to keep this true.
+
+The first adoption goal is to replace existing languages with Zera in two areas: **systems programming** and **backend development**.
 
 | Goal | How we measure it |
 |---|---|
+| Context with minimal parsing | Tokens and lookups needed before the first correct edit |
 | Cheaper edits | Tokens, retries and time to finish one verified change |
 | Cheaper fixes | Whether an error gives the location and, where possible, a failing input |
 | Fast programs | Run time and peak memory on the real target |
@@ -52,13 +55,15 @@ The aim is practical: replace existing languages early, one real workload at a t
 | Part | Status |
 |---|---|
 | Editing by ID | Read, add, replace or remove any part of a program, including rules, tables and reports. Several changes can be applied together. Types, references and cycles are checked before saving. |
+| Context by ID | `context` returns one part, the definitions it uses and the IDs that use it. |
 | CRC-16 program | [crc16.zr](crc16.zr) runs in the interpreter or as a native binary built through LLVM IR. |
 | Log analyzer | [analyzer.zr](analyzer.zr) matches Modbus RTU requests with responses and reports errors and latency. |
 | Reference | [analyze.mts](analyze.mts) implements the same analyzer in TypeScript. Tests compare the two. |
 
 **Current limits**
 
-- The [edit commands](docs/design.md#edit-commands--수정-명령) cannot rename a part together with its references or list what refers to an ID.
+- The [edit commands](docs/design.md#edit-commands--수정-명령) cannot rename a part together with its references.
+- [`context`](docs/design.md#context--맥락-조회) does not show rule order or references between files.
 - [Keyed tables](docs/design.md#keyed-tables--키별-표) hold only u64 values, and their rows cannot be removed before the end of the file.
 - The log parser is handwritten C, and the compiler is written in TypeScript.
 - Tests use synthetic logs. Field captures and Linux performance have not been measured.
@@ -78,6 +83,7 @@ git clone https://github.com/bobaepapa/zera.git && cd zera
 # List IDs, read one node, edit a copy
 ./zera get crc16.zr
 ./zera get crc16.zr step.poly                # {"id":"step.poly","type":"u16","instruction":["u16",40961]}
+./zera context crc16.zr step.shifted         # the node, what it uses and what uses it
 cp crc16.zr demo.zr
 ./zera set demo.zr main.seed '["u16",0]'
 ./zera edit demo.zr '[["add","main.zero",["u16",0]],["set","main.result",["fold","input","zero","update"]],["remove","main.seed"]]'
@@ -116,11 +122,13 @@ Each stage has an exit condition. The next stage starts only when it is met.
 | **4. Backend development** | A live monitoring service using the same rules | Live and replayed results match, including after reconnects and overload |
 | **5. Self-hosting** | The Zera compiler written in Zera | The compiler builds itself and passes the same tests |
 
+**Every stage keeps context cheap.** A new language feature is finished only when its parts have IDs, `context` reports their references, and tests cover both. The [context rules](docs/design.md#context--맥락-조회) give the details.
+
 ### Stages 1 and 2, step by step
 
 1. **Add keyed tables.** ✅ Let a program store and report values by a key such as channel and device address.
 2. **Complete the edit commands.** ✅ Support adding, removing and editing every part of a program by ID, including rules, state, totals, tables and reports.
-3. **Write the experiment down first.** Fix the change requests, hidden tests, token accounting and decision thresholds before any run. Include changes that stage 1 was not designed around.
+3. **Write the experiment down first.** Fix the change requests, hidden tests, token accounting and decision thresholds before any run. Count the tokens and lookups spent on gathering context separately from the edit. Include changes that stage 1 was not designed around.
 4. **Run it fairly.** Use the same model, tools, time limit and starting commit. Use a fresh session for each run, alternate the order and repeat.
 5. **Decide.** Count compiler and runtime changes as part of Zera's cost, and compare only correct results.
 
