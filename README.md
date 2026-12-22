@@ -7,9 +7,15 @@
 
 A Z program is a typed graph stored as JSON. An agent looks up one node by ID, changes it, and gets the edit checked before the file is saved. The same program compiles to a native binary.
 
+## Background
+
+In 2016, AlphaGo beat Lee Sedol, one of the greatest Go players in the world. It had learned from human games, and people could still study and debate its moves. In 2017 came AlphaGo Zero, trained only by playing against itself, with no human games at all. It beat the version that had defeated Lee **100 to 0**. Its play was far beyond human strength, and its moves were often hard for people to explain.
+
+Programming languages today are like the first AlphaGo: built on human experience. They evolved to be convenient for people and to prevent human mistakes. Z started from the expectation that a different kind of language is coming: **one made only for AI agents.**
+
 ## Why Z
 
-Most languages are designed around people: syntax that is pleasant to type, and abstractions that save rewriting code by hand. If an agent does the writing, the costs change.
+Human-friendly syntax and reusable abstractions save people typing and rewriting. If an agent does the writing, the costs change.
 
 | When people write code | When agents write code |
 |---|---|
