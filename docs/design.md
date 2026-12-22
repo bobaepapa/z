@@ -171,6 +171,8 @@ $ ./zera context crc16.zr step.feedback
   `uses`에는 직접 참조하는 부분의 정의를 담는다. `acc`, `b0`, `slot` 같은 기본 제공 이름은 정의가 없으므로 넣지 않는다.
 - `usedBy` holds only IDs, which keeps the output small when many parts refer to one. An assignment counts as a use, so `state.pending` lists `rules.request.set.state.pending`.<br>
   `usedBy`에는 ID만 담아, 참조하는 곳이 많아도 출력이 커지지 않게 한다. 값을 쓰는 곳도 포함하므로 `state.pending`을 조회하면 `rules.request.set.state.pending`이 나온다.
+- A `reset` counts as a use of every state value, listed as `rules.gap.then`. A table update's `key` counts as a use of every key column.<br>
+  `reset`은 모든 state 값을 사용하는 것으로 보고 `rules.gap.then`처럼 표시한다. 표를 갱신하는 `key`는 그 표의 모든 키 열을 사용하는 것으로 본다.
 - For a rule, block, table or section, references inside it are left out. Only links across its boundary are listed.<br>
   규칙, 블록, 표, 섹션을 조회하면 내부에서 서로 참조하는 것은 빼고 바깥과 이어진 참조만 보여 준다.
 

@@ -30,7 +30,7 @@ Existing languages store a program as text files laid out for human readers. Tha
 - **Making the edit.** Common edit tools match exact text or line numbers. A small change means repeating nearby code, and the edit can fail if the text has shifted or appears twice.
 - **Checking the result.** The edit is usually saved first and checked later by a separate compiler or test run. One mistake can produce many errors, and each retry adds more output to read.
 
-Language servers and structured edit tools reduce some of these costs, but the source is still text. Zera makes the typed graph itself the source: references are explicit IDs, an agent can read one node at a time, and a rejected edit never reaches the file. One command returns a node, the definitions it uses and the IDs that use it, so the agent does not have to open files and trace names to learn what a change affects.
+Language servers and structured edit tools reduce some of these costs, but the source is still text. Zera makes the typed graph itself the source: every part has an ID, an agent can read one node at a time, and a rejected edit never reaches the file. One command returns a node, the definitions it uses and the IDs that use it, so the agent does not have to open files and trace names to learn what a change affects.
 
 Zera tests whether a language designed for the right-hand column is actually better. **That is still an open question**, and the roadmap is built to answer it early.
 
