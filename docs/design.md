@@ -61,8 +61,8 @@ In [analyzer.zr](../analyzer.zr), `stream: "watch"` consumes one event per line.
   `state`는 채널마다, `totals`는 파일 전체에 하나씩 두는 u64 변수다. 모두 0에서 시작한다.
 - `nodes` defines expressions over the incoming event and state. Inspect one with `./zera get analyzer.zr nodes.paired`. Frame bytes occupy `b0` through `b255`, with zero padding.<br>
   `nodes`는 이벤트를 받았을 때의 상태와 입력을 참조하는 식이다. `./zera get analyzer.zr nodes.paired`로 이름과 타입, 식을 확인한다. `b0`부터 `b255`까지는 프레임 바이트이며 프레임 뒤는 0으로 채운다.
-- Each rule specifies an event kind, a Boolean predicate, assignments and an optional action. The first match wins unless it specifies `continue`. Expressions read values from the start of the event.<br>
-  `rules`는 이벤트 종류, bool 조건, 변경할 변수와 식, 선택 동작 순으로 쓴다. 위에서부터 첫 번째로 맞는 규칙을 실행한다. `continue`가 있으면 다음 규칙도 검사한다. 모든 식은 이 이벤트의 첫 변경 전 값을 읽는다.
+- `rules` is an ordered object of named rules. Each has `on` (event kind), `when` (Boolean predicate), `set` (assignments) and an optional `then` (action). The first match wins unless `then` is `continue`. Expressions read values from the start of the event.<br>
+  `rules`는 이름을 붙인 규칙을 순서대로 담은 객체다. 규칙마다 `on`(이벤트 종류), `when`(bool 조건), `set`(변경할 변수와 식)을 쓰고, 필요하면 `then`(동작)을 더한다. 위에서부터 첫 번째로 맞는 규칙을 실행한다. `then`이 `continue`이면 다음 규칙도 검사한다. 모든 식은 이 이벤트의 첫 변경 전 값을 읽는다.
 - `frame` matches TX and RX. `reset` clears the current channel, or all channels if none is known. `diagnose` writes the CRC error location to stderr.<br>
   `frame`은 TX와 RX에 모두 적용된다. `reset`은 해당 채널의 상태를 초기화한다. 채널을 특정할 수 없는 이벤트에서는 모든 채널을 초기화한다. `diagnose`는 CRC 오류 위치를 stderr에 쓴다.
 - `report` produces JSON from totals at EOF. A zero denominator in `ratio` or a zero first argument in `when` yields null.<br>
@@ -83,20 +83,20 @@ In [analyzer.zr](../analyzer.zr), `stream: "watch"` consumes one event per line.
       "limit": 256
     }
   },
-  "rules": [
-    ["silence", "paired", {
+  "rules": {
+    "timeout": {"on": "silence", "when": "paired", "set": {
       "functions": {"key": ["state.fn"], "set": {"timeouts": ["add", "functions.timeouts", 1]}}
-    }],
-    ["tx", true, {
+    }},
+    "request": {"on": "tx", "when": true, "set": {
       "functions": {"key": ["b1"], "set": {"requests": ["add", "functions.requests", 1]}}
-    }],
-    ["rx", true, {
+    }},
+    "response": {"on": "rx", "when": true, "set": {
       "functions": {"key": ["state.fn"], "set": {
         "responses": ["add", "functions.responses", 1],
         "total": ["add", "functions.total", "elapsed"]
       }}
-    }]
-  ],
+    }}
+  },
   "report": {
     "byFunction": ["rows", "functions", {
       "code": "functions.code",
@@ -149,19 +149,14 @@ With these entries added to the analyzer, the [sample log](../examples/sample.lo
 
 **Not covered yet · 아직 정하지 않은 것**
 
-- IDs and commands for editing tables, rules and report fields. They will be designed with the other edit commands.<br>
-  표, 규칙, 보고서 필드를 가리키는 ID와 수정 명령. 나머지 수정 명령과 함께 설계한다.
 - Removing rows before the end of the file. The live monitoring service in stage 4 will need it.<br>
   파일이 끝나기 전에 행을 지우는 방법. 4단계의 실시간 모니터링 서비스에서 필요하다.
 
-### Edit commands (draft) · 수정 명령 (초안)
+### Edit commands · 수정 명령
 
-> Not implemented. This section proposes the rest of stage 1 of the roadmap.<br>
-> 아직 구현하지 않았다. 로드맵 1단계의 나머지 작업을 제안한다.
+`set` replaces one existing part. Most real changes touch several parts at once, and each step alone is invalid. A new node is rejected as unused until something refers to it. `edit` therefore applies a list of changes and checks the program once at the end.
 
-Today `set` can replace only an existing node. Most real changes touch several parts at once, and each step alone is invalid. A new node is rejected as unused until something refers to it. `edit` therefore applies a list of changes and checks the program once at the end.
-
-지금의 `set`은 기존 노드만 바꿀 수 있다. 실제 수정은 대개 여러 곳을 함께 바꿔야 하고, 한 곳만 바꾼 상태는 검사를 통과하지 못한다. 예를 들어 새 노드는 다른 곳에서 참조하기 전까지 미사용 노드로 거부된다. 그래서 `edit`은 변경 목록을 모두 적용한 뒤 한 번만 검사한다.
+`set`은 기존 부분 하나를 바꾼다. 실제 수정은 대개 여러 곳을 함께 바꿔야 하고, 한 곳만 바꾼 상태는 검사를 통과하지 못한다. 예를 들어 새 노드는 다른 곳에서 참조하기 전까지 미사용 노드로 거부된다. 그래서 `edit`은 변경 목록을 모두 적용한 뒤 한 번만 검사한다.
 
 | Command / 명령 | Effect / 동작 |
 |---|---|
@@ -186,12 +181,12 @@ This `edit` adds the function code statistics from the previous section:
 
 **Named rules · 규칙 이름**
 
-- Rules become an ordered object of named rules. An index would point to a different rule after an insertion, while a name stays the same. Errors use the name too.<br>
-  규칙은 이름을 붙여 순서가 있는 객체로 바꾼다. 번호로 가리키면 중간에 규칙을 넣을 때 다른 규칙을 가리키게 되지만 이름은 그대로다. 오류 메시지에도 이름을 쓴다.
-- A rule has `on` (event kind), `when` (predicate), `set` (updates) and an optional `then` (action). Their meaning does not change.<br>
-  규칙은 `on`(이벤트 종류), `when`(조건), `set`(변경할 값)과 선택 항목 `then`(동작)으로 쓴다. 각 항목의 동작은 지금과 같다.
-- The array form is no longer accepted. `analyzer.zr` and the examples in this document move to the new form together.<br>
-  배열 형식은 더 이상 받지 않는다. `analyzer.zr`과 이 문서의 예제도 함께 새 형식으로 바꾼다.
+- Rules are an ordered object of named rules. An index would point to a different rule after an insertion, while a name stays the same. Errors use the name too.<br>
+  규칙은 이름을 붙여 순서가 있는 객체로 쓴다. 번호로 가리키면 중간에 규칙을 넣을 때 다른 규칙을 가리키게 되지만 이름은 그대로다. 오류 메시지에도 이름을 쓴다.
+- A rule has `on` (event kind), `when` (predicate), `set` (updates) and an optional `then` (action).<br>
+  규칙은 `on`(이벤트 종류), `when`(조건), `set`(변경할 값)과 선택 항목 `then`(동작)으로 쓴다.
+- An array of rules is rejected.<br>
+  배열로 쓴 규칙은 받지 않는다.
 
 ```json
 {
@@ -223,8 +218,8 @@ This `edit` adds the function code statistics from the previous section:
   첫 표를 추가하면 `tables` 섹션이 생기고 마지막 표를 삭제하면 섹션도 없어진다.
 - Changes apply in order. The file is replaced only if all of them apply and the result passes every check. Otherwise it stays unchanged and the exit code is 2.<br>
   변경은 적은 순서대로 적용한다. 모두 적용되고 결과가 검사를 통과해야 파일을 교체한다. 하나라도 실패하면 파일은 그대로이고 종료 코드는 2다.
-- A change that cannot be applied is reported by position and ID, such as `edit[2]: rules.request already exists`. A failed check names the part of the program, as it does now.<br>
-  적용할 수 없는 변경은 `edit[2]: rules.request already exists`처럼 순서와 ID로 알린다. 검사에서 실패하면 지금처럼 프로그램에서 문제가 있는 부분을 알린다.
+- A change that cannot be applied is reported by position and ID, such as `edit[2]: rules.request already exists`. A failed check names the part of the program.<br>
+  적용할 수 없는 변경은 `edit[2]: rules.request already exists`처럼 순서와 ID로 알린다. 검사에서 실패하면 프로그램에서 문제가 있는 부분을 알린다.
 - Lines for parts that did not change stay the same, except for a trailing comma where a neighbor was added or removed.<br>
   바꾸지 않은 부분의 줄은 그대로 둔다. 바로 뒤 항목을 추가하거나 삭제해서 줄 끝의 쉼표가 바뀌는 경우는 예외다.
 
@@ -254,9 +249,9 @@ Both loops start with the seed and pass each result to the next iteration. Zero 
 
 두 반복 모두 seed 노드의 값에서 시작해 각 회차의 반환값을 다음 acc로 쓴다. 반복 횟수가 0이면 seed를 반환한다. 반복 본문 블록은 한 곳에서만 참조할 수 있다.
 
-The CLI checks the entire graph for type errors, invalid references, cycles and unused nodes. Incremental checks are planned. `get` prints the type and instruction. `set` replaces the file only after validating the edit. Validation errors produce JSON on stderr and exit code 2.
+The CLI checks the entire graph for type errors, invalid references, cycles and unused nodes. Incremental checks are planned. `get` prints a node's type and instruction. `set` and `edit` replace the file only after validating the result. Validation errors produce JSON on stderr and exit code 2.
 
-현재 CLI는 실행과 수정 전에 전체 그래프의 타입, 참조, 순환, 미사용 노드를 검사한다. 변경 범위만 검사하는 최적화는 후속 작업이다. `get`은 타입과 명령을 출력하고 `set`은 기존 노드 하나를 바꾼 뒤 검사를 통과하면 파일을 교체한다. 실패 시 stderr에 JSON 오류를 출력하고 종료 코드 2를 반환한다.
+현재 CLI는 실행과 수정 전에 전체 그래프의 타입, 참조, 순환, 미사용 노드를 검사한다. 변경 범위만 검사하는 최적화는 후속 작업이다. `get`으로 노드를 조회하면 타입과 명령을 출력한다. `set`과 `edit`은 수정한 결과가 검사를 통과해야 파일을 교체한다. 실패 시 stderr에 JSON 오류를 출력하고 종료 코드 2를 반환한다.
 
 ```sh
 ./zera run crc16.zr 010300000002

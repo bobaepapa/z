@@ -5,7 +5,7 @@
 
 [![Linux](https://github.com/bobaepapa/zera/actions/workflows/linux.yml/badge.svg)](https://github.com/bobaepapa/zera/actions/workflows/linux.yml) · Alpha · [MIT](LICENSE)
 
-A Zera program is a typed graph stored as JSON. An agent looks up one node by ID, changes it, and gets the edit checked before the file is saved. The same program compiles to a native binary.
+A Zera program is a typed graph stored as JSON. An agent looks up any part by ID, changes it, and gets the edit checked before the file is saved. The same program compiles to a native binary.
 
 ## Background
 
@@ -42,14 +42,14 @@ The aim is practical: replace existing languages early, one real workload at a t
 
 | Part | Status |
 |---|---|
-| Graph editing | Read or replace an existing node by ID. Types, references and cycles are checked before saving. |
+| Editing by ID | Read, add, replace or remove any part of a program, including rules, tables and reports. Several changes can be applied together. Types, references and cycles are checked before saving. |
 | CRC-16 program | [crc16.zr](crc16.zr) runs in the interpreter or as a native binary built through LLVM IR. |
 | Log analyzer | [analyzer.zr](analyzer.zr) matches Modbus RTU requests with responses and reports errors and latency. |
 | Reference | [analyze.mts](analyze.mts) implements the same analyzer in TypeScript. Tests compare the two. |
 
 **Current limits**
 
-- `set` cannot add nodes or edit rules, state, totals, tables or reports. Those changes mean editing the file.
+- The [edit commands](docs/design.md#edit-commands--수정-명령) cannot rename a part together with its references or list what refers to an ID.
 - [Keyed tables](docs/design.md#keyed-tables--키별-표) hold only u64 values, and their rows cannot be removed before the end of the file.
 - The log parser is handwritten C, and the compiler is written in TypeScript.
 - Tests use synthetic logs. Field captures and Linux performance have not been measured.
@@ -66,10 +66,12 @@ git clone https://github.com/bobaepapa/zera.git && cd zera
 ./zera build analyzer.zr -o analyzer
 ./analyzer examples/sample.log               # JSON report
 
-# Read one node, edit a copy
+# List IDs, read one node, edit a copy
+./zera get crc16.zr
 ./zera get crc16.zr step.poly                # {"id":"step.poly","type":"u16","instruction":["u16",40961]}
 cp crc16.zr demo.zr
 ./zera set demo.zr main.seed '["u16",0]'
+./zera edit demo.zr '[["add","main.zero",["u16",0]],["set","main.result",["fold","input","zero","update"]],["remove","main.seed"]]'
 
 # Test
 node --test test.mjs analyze.test.mjs zera.test.mjs
@@ -99,8 +101,8 @@ Each stage has an exit condition. The next stage starts only when it is met.
 | Stage | Build | Done when |
 |---|---|---|
 | **0. Alpha** ✅ | Graph checks, interpreter, native build, log analyzer | Native and TypeScript analyzers agree on the test suite |
-| **1. Editable language** ← next | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be added to `analyzer.zr` with the edit commands alone, with no compiler or runtime change |
-| **2. Edit-cost experiment** | The same change requests given to agents in Zera and TypeScript | Results are published, including failures, and we decide whether to continue, redesign or stop |
+| **1. Editable language** ✅ | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be added to `analyzer.zr` with the edit commands alone, with no compiler or runtime change |
+| **2. Edit-cost experiment** ← next | The same change requests given to agents in Zera and TypeScript | Results are published, including failures, and we decide whether to continue, redesign or stop |
 | **3. Systems programming** | Replay of sanitized field logs, Linux benchmarks, long-running input | Results match independently labeled logs and memory stays bounded |
 | **4. Backend development** | A live monitoring service using the same rules | Live and replayed results match, including after reconnects and overload |
 | **5. Self-hosting** | The Zera compiler written in Zera | The compiler builds itself and passes the same tests |
@@ -108,12 +110,10 @@ Each stage has an exit condition. The next stage starts only when it is met.
 ### Stages 1 and 2, step by step
 
 1. **Add keyed tables.** ✅ Let a program store and report values by a key such as channel and device address.
-2. **Complete the edit commands.** Support adding and removing nodes, and editing rules, state, totals and reports.
+2. **Complete the edit commands.** ✅ Support adding, removing and editing every part of a program by ID, including rules, state, totals, tables and reports.
 3. **Write the experiment down first.** Fix the change requests, hidden tests, token accounting and decision thresholds before any run. Include changes that stage 1 was not designed around.
 4. **Run it fairly.** Use the same model, tools, time limit and starting commit. Use a fresh session for each run, alternate the order and repeat.
 5. **Decide.** Count compiler and runtime changes as part of Zera's cost, and compare only correct results.
-
-Stage 1 comes first because the edit commands still cover only existing nodes. Running the experiment now would measure whole-file edits instead of edits by ID.
 
 ## Learn more
 
