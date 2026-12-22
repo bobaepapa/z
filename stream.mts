@@ -47,7 +47,8 @@ export function streamDriver(program: Fields) {
   const nodes = fields(program.nodes, 'nodes');
   const report = fields(program.report, 'report');
   const rules = program.rules;
-  if (program.stream !== 'watch' || !Array.isArray(rules) || !rules.length) throw Error('Invalid watch program');
+  if (program.stream !== 'watch') throw Error('Invalid watch program');
+  if (!object(rules) || !Object.keys(rules).length) throw Error('rules: Expected nonempty object of named rules');
   const allowed = ['stream', 'checksum', 'state', 'totals', 'tables', 'nodes', 'rules', 'report'];
   for (const key of Object.keys(program)) if (!allowed.includes(key)) throw Error('Unknown field: ' + key);
   const variables = new Map<string, Expr>();
@@ -195,14 +196,19 @@ export function streamDriver(program: Fields) {
     }
     row = undefined;
   }
-  for (const [index, rule] of rules.entries()) {
-    location = 'rules[' + index + ']';
-    if (!Array.isArray(rule) || rule.length < 3 || rule.length > 4) fail('Invalid rule');
-    const [kind, predicate, updates, effect = 'stop'] = rule;
-    if (!conditions.has(kind) || !['stop', 'continue', 'reset', 'diagnose'].includes(effect)) fail('Invalid rule action');
-    actions.push('  if (' + conditions.get(kind) + ' && ' + typed(predicate, 'bool') + ') {');
-    const assignments = Object.entries(fields(updates, location + '.updates'));
-    for (const [key, value] of assignments) {
+  for (const [name, rule] of Object.entries(rules)) {
+    location = 'rules.' + name;
+    if (!identifiers([name])) fail('Invalid rule name');
+    if (!exact(rule, ['on', 'when', 'set']) && !exact(rule, ['on', 'when', 'set', 'then'])) {
+      fail('Expected on, when, set and optional then');
+    }
+    const kind = rule.on;
+    const effect = Object.hasOwn(rule, 'then') ? rule.then : 'stop';
+    if (typeof kind !== 'string' || !conditions.has(kind)) fail('Unknown event kind: ' + JSON.stringify(kind));
+    if (typeof effect !== 'string' || !['stop', 'continue', 'reset', 'diagnose'].includes(effect)) fail('Invalid rule action');
+    if (!object(rule.set)) fail('Expected object: set');
+    actions.push('  if (' + conditions.get(kind) + ' && ' + typed(rule.when, 'bool') + ') {');
+    for (const [key, value] of Object.entries(rule.set)) {
       const table = tables.get(key);
       if (table) {
         updateTable(key, table, value);
