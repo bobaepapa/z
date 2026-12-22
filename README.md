@@ -4,6 +4,10 @@ Z explores how AI agents can write and change programs by editing a typed graph.
 
 작성자와 수정자가 AI 에이전트인 프로그래밍 언어를 개발한다. 에이전트의 작업 비용과 생성된 프로그램의 실행 성능을 기준으로 설계한다. [취지와 설계 목표](docs/design.md)
 
+**Our first goal is to make Z a practical replacement for existing languages in systems programming and backend development.** We’re starting with a command-line log analyzer and plan to extend it into a service that monitors traffic in real time.
+
+**1차 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Z로 대체할 수 있게 하는 것이다.** 먼저 CLI 로그 분석기를 만들고, 이를 실시간 통신 모니터링 서비스로 확장할 계획이다.
+
 ## Run your first Z program · 첫 Z 프로그램
 
 Run the [CRC16 graph](crc16.z) from the repository root with Node.js 26.

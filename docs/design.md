@@ -16,6 +16,10 @@ A single JAR can run wherever a compatible JVM is available. Target-specific bui
 
 ## Goals · 목표
 
+**Our first goal is to replace existing languages with Z for systems programming and backend development.** We’ll evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that receives and analyzes traffic in real time. For each workload, we’ll compare the cost of changing the program and the resources it uses at runtime.
+
+**1차 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Z로 대체하는 것이다.** 시스템 프로그래밍에서는 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발에서는 통신 데이터를 실시간으로 받아 분석하는 서비스로 평가한다. 두 과제 모두 프로그램을 수정하는 데 드는 비용과 실행 시간, 메모리 사용량을 기존 언어로 만든 구현과 비교한다.
+
 - **Reduce editing costs.** For implementations that meet the same criteria, measure tokens read and written, retries and time to verification for one change.<br>
   **에이전트가 프로그램을 작성하고 수정하는 비용을 줄인다.** 같은 동작 조건을 만족하는 구현끼리 비교한다. 요구사항 변경 한 건을 끝낼 때까지 에이전트가 읽고 쓴 토큰 수, 재시도 횟수, 검증까지 걸린 시간을 측정한다.
 - **Make errors cheaper to fix.** Report the failed rule and location, plus a reproducing input or path when possible. Let the agent rerun the same check after editing.<br>
