@@ -1,7 +1,7 @@
 # Zera
 
-**A programming language written and edited by AI agents, not by hand.**
-(AI 에이전트가 작성하고 수정하는 프로그래밍 언어)
+**A programming language designed for AI agents to understand instantly.**
+(AI 에이전트가 맥락을 즉시 파악하도록 설계한 프로그래밍 언어)
 
 [![Linux](https://github.com/bobaepapa/zera/actions/workflows/linux.yml/badge.svg)](https://github.com/bobaepapa/zera/actions/workflows/linux.yml) · Alpha · [MIT](LICENSE)
 
@@ -15,10 +15,11 @@ Programming languages today are like the first AlphaGo: built on human experienc
 
 ## Why Zera
 
-Human-friendly syntax and reusable abstractions save people typing and rewriting. If an agent does the writing, the costs change.
+Existing languages evolved for people. Portability, protection from human mistakes and reuse save human effort, often at some cost in productivity or performance. Agents have a different strength: they take in context far faster than people, as long as it reaches them directly. **Zera is designed to deliver that context instantly.**
 
 | When people write code | When agents write code |
 |---|---|
+| Context is learned once and remembered | Context is rebuilt in every new session |
 | Typing and remembering syntax is expensive | Reading and writing tokens is expensive |
 | One portable implementation saves effort | Generating one per target may be cheap |
 | Errors are explained in prose | Errors should name the exact node to fix |
@@ -36,13 +37,13 @@ Zera tests whether a language designed for the right-hand column is actually bet
 
 ## Goals
 
-**The main design goal is context with minimal parsing.** Only agents work in Zera, so an agent should understand a part and what depends on it from one small query, without reading the rest of the program. Every later stage has to keep this true.
+**The main goal is instant context.** From one small query, an agent should learn what a part does, when it runs, what it uses and what a change affects, without parsing the rest of the program. The other goals follow from this one, and every later stage has to keep it true.
 
 The first adoption goal is to replace existing languages with Zera in two areas: **systems programming** and **backend development**.
 
 | Goal | How we measure it |
 |---|---|
-| Context with minimal parsing | Tokens and lookups needed before the first correct edit |
+| **Instant context** | Tokens and lookups needed before the first correct edit, including documentation |
 | Cheaper edits | Tokens, retries and time to finish one verified change |
 | Cheaper fixes | Whether an error gives the location and, where possible, a failing input |
 | Fast programs | Run time and peak memory on the real target |
@@ -63,7 +64,7 @@ The aim is practical: replace existing languages early, one real workload at a t
 **Current limits**
 
 - The [edit commands](docs/design.md#edit-commands--수정-명령) cannot rename a part together with its references.
-- [`context`](docs/design.md#context--맥락-조회) does not show rule order or references between files.
+- [`context`](docs/design.md#context--맥락-조회) does not show rule order, references between files or the meaning of built-in names and events.
 - [Keyed tables](docs/design.md#keyed-tables--키별-표) hold only u64 values, and their rows cannot be removed before the end of the file.
 - The log parser is handwritten C, and the compiler is written in TypeScript.
 - Tests use synthetic logs. Field captures and Linux performance have not been measured.

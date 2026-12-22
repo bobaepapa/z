@@ -2,9 +2,9 @@
 
 2026-12-22 · [bobaepapa/zera](https://github.com/bobaepapa/zera) · [v0.1.0-alpha](https://github.com/bobaepapa/zera/tree/v0.1.0-alpha) · `a52779c` · MIT
 
-**Zera can compile a working Modbus RTU log analyzer.** The central question is still open. Can an AI agent make a correct change to Zera with fewer tokens, retries and minutes than it needs for TypeScript?
+**Zera can compile a working Modbus RTU log analyzer.** The central question is still open. Can an AI agent get the context for a correct change from Zera faster than from TypeScript, and finish the change with fewer tokens, retries and minutes?
 
-**Zera로 Modbus RTU 로그 분석기를 빌드하고 실행할 수 있다.** 다음으로 확인할 것은 AI 에이전트가 같은 기능을 TypeScript보다 Zera에서 더 적은 토큰과 재시도, 더 짧은 시간으로 정확하게 수정할 수 있는지다.
+**Zera로 Modbus RTU 로그 분석기를 빌드하고 실행할 수 있다.** 다음으로 확인할 것은 AI 에이전트가 TypeScript보다 Zera에서 수정에 필요한 맥락을 더 빨리 파악하고, 더 적은 토큰과 재시도, 더 짧은 시간으로 정확하게 수정할 수 있는지다.
 
 ## Start a Claude Code review / Claude Code에서 검토 시작
 
@@ -94,9 +94,9 @@ Programs can store and report values by key, and commands add, remove and edit e
 
 키별로 값을 저장하고 출력하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만들었다. 컴파일러와 런타임을 고치지 않고 수정 명령만으로 아래 통계를 `analyzer.zr`에 추가할 수 있다. 그래서 비교 실험에서 파일 전체 수정이 아니라 ID 단위 수정 비용을 잴 수 있다.
 
-The `context` command returns a part, the definitions it uses and the IDs that use it. Giving agents context with minimal parsing is the main design goal, and [the rules in the design](design.md#context--맥락-조회) apply to every stage below.
+The `context` command returns a part, the definitions it uses and the IDs that use it. Instant context is the main goal, and [the rules in the design](design.md#context--맥락-조회) apply to every stage below.
 
-`context` 명령은 한 부분과 그것이 참조하는 정의, 그것을 참조하는 ID를 보여 준다. 최소한의 파싱으로 맥락을 파악하게 하는 것이 가장 중요한 설계 목표이며, [설계 문서의 규칙](design.md#context--맥락-조회)을 아래 모든 단계에 적용한다.
+`context` 명령은 한 부분과 그것이 참조하는 정의, 그것을 참조하는 ID를 보여 준다. 맥락을 즉시 파악하게 하는 것이 주요 목표이며, [설계 문서의 규칙](design.md#context--맥락-조회)을 아래 모든 단계에 적용한다.
 
 **2. Editing cost experiment / 수정 비용 비교**
 

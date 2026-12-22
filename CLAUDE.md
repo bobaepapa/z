@@ -1,6 +1,6 @@
 # Zera
 
-Only AI agents write and edit Zera programs. The main design goal is context with minimal parsing: one small query shows a part, what it uses and what uses it.
+Only AI agents write and edit Zera programs. The main goal is instant context: one small query shows what a part does, when it runs, what it uses and what a change affects, without parsing other files. When another goal conflicts with it, instant context wins unless measurements show otherwise.
 
 Apply this to every change to the language, compiler or CLI:
 

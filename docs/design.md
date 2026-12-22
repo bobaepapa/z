@@ -1,35 +1,45 @@
 # A programming language for AI agents · AI 에이전트를 위한 프로그래밍 언어
 
-**AI agents write and edit Zera programs.** We reconsider familiar syntax, abstractions and conventions by measuring how efficiently agents work and how well the generated programs run.
+**Zera is designed for AI agents to understand instantly.** Agents write and edit every program. One small query should give an agent the context it needs for a correct change, without parsing the files around it.
 
-**이 언어의 작성자와 수정자는 AI 에이전트다.** 사람이 손으로 코드를 쓰고 고치기 편해야 한다는 제약을 두지 않는다. 사람이 겪는 실수를 줄이려고 도입한 문법, 추상화, 개발 관례도 다시 검토한다. 사람에게 익숙한 표현이든 낯선 표현이든, 에이전트의 작업 효율과 생성된 프로그램의 실행 성능을 기준으로 선택한다.
+**Zera는 AI 에이전트가 맥락을 즉시 파악하도록 설계한 언어다.** 프로그램은 모두 에이전트가 작성하고 수정한다. 작은 조회 한 번으로 올바른 수정에 필요한 맥락을 얻고, 주변 파일을 파싱하지 않아도 되게 하는 것이 목적이다.
 
 ## Motivation · 취지
 
-If an agent can cheaply generate a different implementation for each target, how much runtime overhead is it worth paying for a single portable implementation?
+**Existing languages make an agent rebuild context by parsing files.** To change one function, it follows imports to types, helpers and configuration, then searches for callers. It opens many files to use a few lines from each, and repeats much of this in a new session.
 
-AI 에이전트가 소프트웨어를 작성하고 수정한다면 어떤 언어가 효율적일까? 사람에게는 구현을 한 번 작성해서 여러 환경에서 재사용할 수 있다는 점이 언어를 고르는 중요한 이유다. 에이전트가 타깃별 구현을 적은 비용으로 만들 수 있다면, 같은 장점에 어느 정도의 실행 비용을 지불할지도 달라진다.
+**기존 언어에서는 에이전트가 여러 파일을 파싱해 맥락을 다시 만들어야 한다.** 함수 하나를 고치려면 import를 따라 타입, 보조 함수, 설정을 찾고, 그 함수를 호출하는 곳도 검색한다. 파일마다 몇 줄만 필요한데도 여러 파일을 열어야 하고, 세션이 바뀌면 같은 일을 대부분 반복한다.
 
-A single JAR can run wherever a compatible JVM is available. Target-specific builds may reduce startup time and memory use, but each change requires checking equivalent behavior across targets. We measure the cost of taking a requirement through implementation, revision, verification and execution, independent of organizational policy and legacy code.
+**Those languages evolved for people.** Portability, protection from human mistakes and reuse save human effort, and each can cost productivity or performance. A portable runtime adds startup time and memory. Layers built for reuse spread one behavior across many files.
 
-예를 들어 Java는 호환되는 JVM이 있는 환경에 같은 JAR를 배포할 수 있다. 타깃별 코드를 생성하면 JVM의 시작 시간과 메모리 비용을 줄일 여지가 있다. 대신 요구사항이 바뀔 때마다 타깃별 결과가 같은 동작을 하는지 확인해야 한다. 이 프로젝트에서는 회사 정책이나 기존 코드에 맞춰야 하는 사정은 제외하고, **요구사항 하나를 작성하고 변경하고 검증해서 타깃에서 실행하기까지 드는 비용**을 기준으로 언어를 설계한다.
+**기존 언어는 사람에게 맞춰 발전했다.** 이식성, 실수 방지, 재사용성은 사람의 수고를 줄여 주지만 생산성이나 성능을 희생할 수 있다. 이식성을 위한 런타임은 시작 시간과 메모리를 더 쓴다. 재사용을 위해 나눈 계층은 동작 하나를 여러 파일에 흩어 놓는다.
+
+**Agents have a different strength.** They take in context far faster than people, as long as it reaches them directly. Zera is therefore designed around delivering that context, and reconsiders each human-oriented feature by what it costs an agent and the running program.
+
+**에이전트의 강점은 다르다.** 필요한 정보가 바로 주어지면 사람보다 훨씬 빠르게 맥락을 파악한다. 그래서 Zera는 맥락을 바로 전달하는 것을 중심으로 설계하고, 사람을 위해 만든 기능은 에이전트의 작업 비용과 실행 성능을 기준으로 다시 검토한다.
 
 ## Goals · 목표
 
-**The main design goal is context with minimal parsing.** Only agents work in Zera, so one small query should show a part, what it uses and what uses it. We measure the tokens and lookups needed before the first correct edit.
+**The main goal is instant context.** From one small query, an agent should learn what a part does, when it runs, what it uses and what a change affects. We measure the tokens and lookups needed before the first correct edit, including any documentation the agent has to read.
 
-**가장 중요한 설계 목표는 최소한의 파싱으로 맥락을 파악하게 하는 것이다.** Zera는 에이전트만 작업하는 언어이므로, 작은 조회 한 번으로 해당 부분과 그것이 참조하는 정의, 그것을 참조하는 곳을 알 수 있어야 한다. 첫 번째 올바른 수정을 하기 전까지 쓴 토큰 수와 조회 횟수를 측정한다.
+**주요 목표는 맥락을 즉시 파악하게 하는 것이다.** 작은 조회 한 번으로 그 부분이 무엇을 하는지, 언제 실행되는지, 무엇을 참조하는지, 바꾸면 어디에 영향이 가는지 알 수 있어야 한다. 첫 번째 올바른 수정을 하기 전까지 쓴 토큰 수와 조회 횟수를 측정하며, 에이전트가 읽어야 하는 문서도 포함한다.
 
-**The first adoption goal is to replace existing languages with Zera for systems programming and backend development.** We’ll evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that receives and analyzes traffic in real time. For each workload, we’ll compare the cost of changing the program and the resources it uses at runtime.
+The other goals follow from it. When one conflicts with instant context, instant context wins unless measurements show otherwise.
 
-**첫 도입 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Zera로 대체하는 것이다.** 시스템 프로그래밍에서는 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발에서는 통신 데이터를 실시간으로 받아 분석하는 서비스로 평가한다. 두 과제 모두 프로그램을 수정하는 데 드는 비용과 실행 시간, 메모리 사용량을 기존 언어로 만든 구현과 비교한다.
+나머지 목표는 여기에서 나온다. 맥락 파악과 충돌하면 측정 결과가 다르게 나오지 않는 한 맥락 파악을 우선한다.
 
-- **Reduce editing costs.** For implementations that meet the same criteria, measure tokens read and written, retries and time to verification for one change.<br>
-  **에이전트가 프로그램을 작성하고 수정하는 비용을 줄인다.** 같은 동작 조건을 만족하는 구현끼리 비교한다. 요구사항 변경 한 건을 끝낼 때까지 에이전트가 읽고 쓴 토큰 수, 재시도 횟수, 검증까지 걸린 시간을 측정한다.
-- **Make errors cheaper to fix.** Report the failed rule and location, plus a reproducing input or path when possible. Let the agent rerun the same check after editing.<br>
-  **에이전트가 오류를 찾아 고치는 비용을 줄인다.** 검사기는 위반한 규칙과 위치를 알려주고, 가능하면 그 오류가 발생하는 입력이나 실행 경로도 돌려준다. 에이전트가 수정한 뒤에는 같은 조건을 다시 검사할 수 있어야 한다.
-- **Reuse behavioral requirements across targets.** Define shared checks once and run them on each target. Evaluate runtime and memory on actual hardware alongside development costs.<br>
-  **타깃별 구현에서 동작 조건을 재사용한다.** 공통으로 지켜야 할 동작을 한 곳에 적고 각 타깃에서 확인한다. 실행 시간과 메모리 사용량은 실제 타깃에서 측정해, 개발 과정에서 절약한 비용과 함께 평가한다.
+- **Cheaper changes.** Measure tokens read and written, retries and time to finish one verified change.<br>
+  **수정 비용을 줄인다.** 변경 한 건을 검증까지 마치는 데 든 토큰 수, 재시도 횟수, 시간을 측정한다.
+- **Cheaper fixes.** An error is context too. It names the failed rule and location, plus a reproducing input or path when possible.<br>
+  **오류를 고치는 비용을 줄인다.** 오류 메시지도 맥락이다. 위반한 규칙과 위치를 알려 주고, 가능하면 오류가 발생하는 입력이나 실행 경로도 보여 준다.
+- **No runtime cost for human convenience.** Generate code for each target instead of paying for a portable runtime. Measure run time and memory on the real target.<br>
+  **사람의 편의를 위해 실행 성능을 희생하지 않는다.** 이식성을 위한 런타임을 두는 대신 타깃별 코드를 생성한다. 실행 시간과 메모리 사용량은 실제 타깃에서 측정한다.
+- **Same behavior on every target.** Generating code per target is safe only if the results agree, so define shared checks once and run them everywhere.<br>
+  **모든 타깃에서 같은 동작을 확인한다.** 타깃별로 코드를 생성하려면 결과가 같아야 하므로, 공통 검사를 한 곳에 적고 모든 타깃에서 실행한다.
+
+**The first adoption goal is to replace existing languages with Zera for systems programming and backend development.** We evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that analyzes traffic in real time. Each is compared with an implementation in an existing language.
+
+**첫 도입 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Zera로 대체하는 것이다.** 시스템 프로그래밍은 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발은 통신 데이터를 실시간으로 분석하는 서비스로 평가한다. 두 과제 모두 기존 언어로 만든 구현과 비교한다.
 
 ## Zera v0.1
 
@@ -193,6 +203,10 @@ $ ./zera context crc16.zr step.feedback
 
 - Rule order. An earlier rule can stop an event before a later one runs, and `context` does not show this. Use `get file rules`.<br>
   규칙 순서. 앞 규칙이 이벤트 처리를 끝내면 뒤 규칙은 실행되지 않지만 `context`에는 나오지 않는다. `get file rules`로 확인한다.
+- The meaning of built-in names, event kinds and operators, such as `lost`, `silence` and `band`. No command explains them, and some are defined only in the compiler and runtime source.<br>
+  `lost`, `silence`, `band` 같은 기본 제공 이름, 이벤트 종류, 연산자의 뜻. 설명해 주는 명령이 없고, 일부는 컴파일러와 런타임 소스를 읽어야 알 수 있다.
+- Indirect references. `uses` stops at direct ones, so finding what sets a value that a node reads takes another query.<br>
+  간접 참조. `uses`는 직접 참조하는 것만 보여 주므로, 노드가 읽는 값을 어디에서 바꾸는지 알려면 한 번 더 조회해야 한다.
 - References across files, such as `crcOk` to the `checksum` graph.<br>
   `crcOk`와 `checksum` 그래프처럼 파일 사이의 참조.
 
