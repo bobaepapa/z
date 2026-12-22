@@ -1,0 +1,34 @@
+name: Linux
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: '26'
+      - name: Check toolchain
+        run: |
+          node --version
+          clang --version
+      - name: Test interpreter and native binaries
+        run: node --test test.mjs analyze.test.mjs z.test.mjs
+      - name: Build and run both examples
+        run: |
+          ./z build crc16.z -o crc16
+          ./z build analyzer.z -o analyzer
+          test "$(./crc16 010300000002)" = 0x0BC4
+          ./analyzer examples/sample.log
