@@ -67,9 +67,9 @@ diff -u "$out/ref.json" "$out/native.json"
 cat "$out/native.json" "$out/native.err"
 ```
 
-Expected at the tag: 24 passing tests, reachability status `pass`, both graph checks exit 0, `step.poly` is u16 40961, and both CRC runs print `0x0BC4`. Both diffs should be empty. The sample intentionally contains a CRC error.
+Expected at the tag: 24 passing tests (later commits add more), reachability status `pass`, both graph checks exit 0, `step.poly` is u16 40961, and both CRC runs print `0x0BC4`. Both diffs should be empty. The sample intentionally contains a CRC error.
 
-태그 기준으로 테스트 24개가 통과하고 도달 가능성 검사 결과는 `pass`다. 두 그래프 검사는 종료 코드 0, `step.poly`는 u16 값 40961, 두 CRC 실행 결과는 `0x0BC4`다. 두 diff 모두 출력이 없어야 한다. 예제에는 의도적으로 CRC 오류를 넣었다.
+태그 기준으로 테스트 24개가 통과하고(이후 커밋에서는 더 많다) 도달 가능성 검사 결과는 `pass`다. 두 그래프 검사는 종료 코드 0, `step.poly`는 u16 값 40961, 두 CRC 실행 결과는 `0x0BC4`다. 두 diff 모두 출력이 없어야 한다. 예제에는 의도적으로 CRC 오류를 넣었다.
 
 ```text
 {"requests":5,"responses":2,"exceptions":0,"timeouts":1,"crcErrors":1,"malformed":1,"unmatched":1,"dropped":2,"unsupported":0,"unresolved":2,"averageMs":40,"maxMs":50}
@@ -96,9 +96,9 @@ Add keyed tables and commands that add, remove and edit every part of a program 
 
 **2. Editing cost experiment / 수정 비용 비교**
 
-Add statistics by channel and device address. Merge slots with the same address within a channel, keep channels separate and preserve global totals. Prepare hidden tests first. Give independent sessions the same requirement, model, tool access and time budget. Start from the same tag. Record input/output tokens, retries, elapsed time, missed cases and changes to the compiler or runtime. Include tooling work in the cost. Repeat with reversed order and compare only correct outputs.
+Add statistics by channel and device address. Merge slots with the same address within a channel, keep channels separate and preserve global totals. Prepare hidden tests first. Give independent sessions the same requirement, model, tool access and time budget. Start from the same tag. Record input/output tokens, retries, elapsed time, missed cases and changes to the compiler or runtime. Include tooling work in the cost. Repeat with reversed order and compare only correct outputs. Add change requests that stage 1 was not designed around, and fix the decision thresholds before the first run.
 
-채널·장비 주소별 통계를 추가한다. 같은 채널에서 주소가 같으면 슬롯이 달라도 합산하고, 채널이 다르면 분리한다. 기존 전체 통계는 유지한다. 독립 검증용 테스트를 먼저 준비한다. 같은 태그에서 시작한 별도 세션에 같은 요구사항과 모델, 도구 권한, 제한 시간을 적용한다. 입출력 토큰, 재시도, 소요 시간, 놓친 사례와 컴파일러·런타임 변경량을 기록한다. 도구 수정 비용도 포함한다. 순서를 바꿔 반복하고 정확한 결과끼리 비교한다.
+채널·장비 주소별 통계를 추가한다. 같은 채널에서 주소가 같으면 슬롯이 달라도 합산하고, 채널이 다르면 분리한다. 기존 전체 통계는 유지한다. 독립 검증용 테스트를 먼저 준비한다. 같은 태그에서 시작한 별도 세션에 같은 요구사항과 모델, 도구 권한, 제한 시간을 적용한다. 입출력 토큰, 재시도, 소요 시간, 놓친 사례와 컴파일러·런타임 변경량을 기록한다. 도구 수정 비용도 포함한다. 순서를 바꿔 반복하고 정확한 결과끼리 비교한다. 1단계에서 염두에 두지 않은 변경 과제도 넣고, 판단 기준 수치는 첫 실행 전에 정한다.
 
 **Decision / 판단 기준** — If tool changes dominate, review the missing language operations first. If editing the graph dominates, compare node-level edits with whole-file edits. Initial implementation token counts are unavailable.
 
