@@ -1,0 +1,113 @@
+# Z · Alpha review and roadmap / 알파 진행 상황과 개발 계획
+
+2026-12-22 · [bobaepapa/z](https://github.com/bobaepapa/z) · [v0.1.0-alpha](https://github.com/bobaepapa/z/tree/v0.1.0-alpha) · `a52779c` · MIT
+
+**Z can compile a working Modbus RTU log analyzer.** The central question is still open. Can an AI agent make a correct change to Z with fewer tokens, retries and minutes than it needs for TypeScript?
+
+**Z로 Modbus RTU 로그 분석기를 빌드하고 실행할 수 있다.** 다음으로 확인할 것은 AI 에이전트가 같은 기능을 TypeScript보다 Z에서 더 적은 토큰과 재시도, 더 짧은 시간으로 정확하게 수정할 수 있는지다.
+
+## Start a Claude Code review / Claude Code에서 검토 시작
+
+On a new computer with Git, Node.js 26, clang, the host C toolchain and Claude Code installed, run these commands from the parent directory. For an existing checkout, run `git pull --ff-only` on `main` instead of cloning again.
+
+새 PC에 Git, Node.js 26, clang, 호스트용 C 개발 도구와 Claude Code가 설치돼 있으면 프로젝트를 둘 상위 디렉터리에서 아래 명령을 실행한다. 이미 저장소가 있다면 `main`에서 `git pull --ff-only`로 업데이트한다.
+
+```console
+git clone https://github.com/bobaepapa/z.git ai-agent-language
+cd ai-agent-language
+claude
+```
+
+Open the repository root in Claude Code. Paste either prompt below. If you cloned the alpha tag, attach this document separately. It was written after the tag.
+
+저장소 루트에서 Claude Code를 열고 아래 두 요청 중 하나를 붙여 넣는다. 이 문서는 알파 태그를 만든 뒤에 작성했으므로 태그만 받은 경우 문서 파일을 따로 첨부한다.
+
+> Read @docs/progress.md. Review the alpha without editing tracked files. Confirm the revision, run the checks below and compare the TypeScript and native results. Try an independent counterexample. Cite files and lines, include minimal reproductions, and separate observed failures from untested risks. Review the proposed milestones and recommend the smallest next experiment. Report any checks you could not run.
+
+> @docs/progress.md 를 읽고 추적 중인 파일을 수정하지 않은 채 알파 버전을 검토해 줘. 커밋을 확인하고 아래 검증을 실행한 뒤 TypeScript와 네이티브 결과를 대조해 줘. 독립적으로 반례도 하나 찾아봐. 실제로 재현된 문제와 아직 확인하지 못한 위험을 구분하고 파일·행 번호와 최소 재현 절차를 적어 줘. 개발 계획의 우선순위를 검토해 가장 작은 다음 실험을 추천하고, 실행하지 못한 검증도 알려 줘.
+
+## What shipped / 구현 범위
+
+| Area / 영역 | Implemented / 구현 내용 | Limits / 남은 제약 |
+|---|---|---|
+| Graph / 그래프 | JSON nodes, type and cycle checks, get/set by ID / 노드 ID로 조회·수정하고 타입과 순환 참조 검사 | Full graph revalidation / 매번 전체 그래프 검사 |
+| CRC16 | Interpreter and LLVM IR backend / 인터프리터와 LLVM IR 코드 생성 | Byte input and u16 output / 바이트 입력과 u16 출력 |
+| Analyzer / 분석기 | Z rules match requests, track channel state and aggregate latency / Z 규칙으로 요청 매칭, 채널 상태 관리, 지연 집계 | C parses watch records. Stream rules compile to C. / C가 로그를 읽고 스트림 규칙도 C로 변환 |
+| Toolchain / 도구 | Node.js and clang build a host executable / Node.js와 clang으로 호스트용 실행 파일 생성 | Binaries use system libraries. Self-hosting is a future goal. / 실행 파일은 시스템 라이브러리를 쓰며 자체 컴파일러는 장기 목표 |
+
+Trace a change through `z.mts` (CLI and validation), `crc16.z` and `native.mts` (CRC), then `analyzer.z`, `stream.mts` and `watch.h` (events and reports). The independent reference is `analyze.mts`. The older reachability experiment in `check.mts` takes a CRC verdict as input.
+
+코드를 검토할 때는 CLI와 검사를 맡는 `z.mts`, CRC 계산을 맡는 `crc16.z`와 `native.mts`, 이벤트와 집계를 맡는 `analyzer.z`, `stream.mts`, `watch.h` 순으로 본다. 비교 기준은 `analyze.mts`다. 초기 도달 가능성 실험인 `check.mts`는 CRC 판정 결과를 입력으로 받는다.
+
+## Reproduce / 재현 절차
+
+Use Node.js 26, clang, host C headers and a linker. Run from the root in a POSIX shell. The temporary directory keeps binaries outside the checkout. Compare HEAD with the tag before attributing a failure to the alpha.
+
+Node.js 26, clang, 호스트용 C 헤더와 링커가 필요하다. 저장소 루트에서 POSIX 셸로 실행한다. 바이너리는 임시 디렉터리에 만든다. 오류를 알파 버전 문제로 판단하기 전에 현재 커밋과 태그의 차이를 확인한다.
+
+```sh
+git rev-parse --short HEAD
+git diff --stat v0.1.0-alpha HEAD
+node --version
+clang --version
+node --test test.mjs analyze.test.mjs z.test.mjs
+node check.mts examples/frame.json examples/crc-rule.json
+./z check crc16.z
+./z get crc16.z step.poly
+./z run crc16.z 010300000002
+./z check analyzer.z
+out=$(mktemp -d)
+./z build crc16.z -o "$out/crc16"
+"$out/crc16" 010300000002
+./z build analyzer.z -o "$out/analyzer"
+node analyze.mts examples/sample.log > "$out/ref.json" 2> "$out/ref.err"
+"$out/analyzer" examples/sample.log > "$out/native.json" 2> "$out/native.err"
+diff -u "$out/ref.err" "$out/native.err"
+diff -u "$out/ref.json" "$out/native.json"
+cat "$out/native.json" "$out/native.err"
+```
+
+Expected at the tag: 24 passing tests, reachability status `pass`, both graph checks exit 0, `step.poly` is u16 40961, and both CRC runs print `0x0BC4`. Both diffs should be empty. The sample intentionally contains a CRC error.
+
+태그 기준으로 테스트 24개가 통과하고 도달 가능성 검사 결과는 `pass`다. 두 그래프 검사는 종료 코드 0, `step.poly`는 u16 값 40961, 두 CRC 실행 결과는 `0x0BC4`다. 두 diff 모두 출력이 없어야 한다. 예제에는 의도적으로 CRC 오류를 넣었다.
+
+```text
+{"requests":5,"responses":2,"exceptions":0,"timeouts":1,"crcErrors":1,"malformed":1,"unmatched":1,"dropped":2,"unsupported":0,"unresolved":2,"averageMs":40,"maxMs":50}
+line 8: CRC CH1/slot1 RX
+```
+
+For an independent check, insert an unrelated device response between TX and RX. The pending request should survive. Replace RX with a dropped-record notice and check that unresolved increases while timeouts stays unchanged. Use a temporary copy.
+
+추가로 임시 사본에서 TX와 RX 사이에 다른 장비의 응답을 넣어도 원래 요청이 유지되는지 본다. 정상 RX를 로그 누락 안내로 바꾸면 미확정 건수만 늘고 무응답 건수는 그대로여야 한다.
+
+## Evidence / 검증 근거
+
+The alpha passed on macOS ARM64 and [Ubuntu 24.04 CI](https://github.com/bobaepapa/z/actions/runs/51044852988). On macOS, five fresh processes per implementation read 130,000 synthetic lines. Median elapsed time and peak RSS were 120 ms and 111.8 MiB for TypeScript, 20 ms and 1.72 MiB for the native analyzer. The measurements include startup and different parsers. The Unicode and file protection fixes came later. Remeasure the tagged binaries before quoting release performance.
+
+알파 버전은 macOS ARM64와 Ubuntu 24.04 CI에서 통과했다. 이전 macOS 실험에서는 합성 로그 13만 줄을 구현별로 새 프로세스에서 5회 읽었다. 실행 시간과 최대 RSS의 중앙값은 TypeScript가 120 ms와 111.8 MiB, 네이티브가 20 ms와 1.72 MiB였다. 시작 비용과 파서 차이가 포함된 수치다. 이후 Unicode와 원본 보호 수정이 있었으므로 알파 버전의 성능을 인용하려면 태그 기준으로 다시 측정해야 한다.
+
+## Roadmap for review / 검토할 개발 계획
+
+**1. Proposed v0.2 experiment — editing cost / v0.2 후보 — 수정 비용 비교**
+
+Add statistics by channel and device address. Merge slots with the same address within a channel, keep channels separate and preserve global totals. Prepare hidden tests first. Give independent sessions the same requirement, model, tool access and time budget. Start from the same tag. Record input/output tokens, retries, elapsed time, missed cases and changes to the compiler or runtime. Include tooling work in the cost. Repeat with reversed order and compare only correct outputs.
+
+채널·장비 주소별 통계를 추가한다. 같은 채널에서 주소가 같으면 슬롯이 달라도 합산하고, 채널이 다르면 분리한다. 기존 전체 통계는 유지한다. 독립 검증용 테스트를 먼저 준비한다. 같은 태그에서 시작한 별도 세션에 같은 요구사항과 모델, 도구 권한, 제한 시간을 적용한다. 입출력 토큰, 재시도, 소요 시간, 놓친 사례와 컴파일러·런타임 변경량을 기록한다. 도구 수정 비용도 포함한다. 순서를 바꿔 반복하고 정확한 결과끼리 비교한다.
+
+**Decision / 판단 기준** — If tool changes dominate, review the missing language operations first. If editing the graph dominates, compare node-level edits with whole-file edits. Initial implementation token counts are unavailable.
+
+도구 수정에 비용이 집중되면 부족한 언어 기능을 먼저 검토한다. 그래프 편집 비용이 크면 노드 단위 수정과 파일 전체 수정을 비교한다. 최초 구현의 토큰 기록은 없다.
+
+**2. Systems programming / 시스템 프로그래밍** — Replay sanitized field captures locally, benchmark Linux and test long-running input with bounded memory. Compare error locations and request outcomes against independently labeled cases.
+
+민감한 정보를 제거한 실장비 로그를 로컬에서 재생하고 Linux 성능과 장시간 입력 시 메모리 사용량을 측정한다. 별도로 판정한 오류 위치와 요청 결과를 대조한다.
+
+**3. Backend development / 백엔드 개발** — Prototype a live monitoring service that reuses the same rules. Compare replay and live results, then evaluate reconnects, backpressure and per-device state cleanup.
+
+같은 규칙을 사용하는 실시간 모니터링 서비스를 시범 구현한다. 파일 재생 결과와 실시간 결과가 일치하는지 확인하고 재연결, 처리량 초과, 장비별 상태 정리를 검토한다.
+
+**4. Compiler independence / 컴파일러 독립** — Identify which parts of the TypeScript compiler Z can express, then test a self-hosted build. Evaluate a dedicated machine-code backend separately.
+
+현재 TypeScript 컴파일러 중 Z로 표현할 수 있는 부분부터 파악하고 Z로 컴파일러 자체를 빌드하는 실험을 한다. 자체 기계어 생성 backend는 별도로 검토한다.
+
+[Design / 설계](https://github.com/bobaepapa/z/blob/v0.1.0-alpha/docs/design.md) · [Analyzer criteria / 분석 기준](https://github.com/bobaepapa/z/blob/v0.1.0-alpha/docs/analyzer.md)

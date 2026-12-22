@@ -1,5 +1,7 @@
 # Z: A language experiment for AI agents · AI 에이전트를 위한 프로그래밍 언어 실험
 
+[Alpha status, Claude Code verification and roadmap · 진행 상황, Claude Code 검증과 개발 계획](docs/progress.md)
+
 Z explores how AI agents can write and change programs by editing a typed graph. We measure both the cost of making a change and the performance of the resulting program. [Design goals](docs/design.md)
 
 작성자와 수정자가 AI 에이전트인 프로그래밍 언어를 개발한다. 에이전트의 작업 비용과 생성된 프로그램의 실행 성능을 기준으로 설계한다. [취지와 설계 목표](docs/design.md)
