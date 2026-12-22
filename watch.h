@@ -138,11 +138,18 @@ static void reset(const char *name) {
 }
 
 // Matches JavaScript number formatting for the finite, nonnegative values a ratio can produce.
-static void put_ratio(double value) {
+static inline void put_ratio(double value) {
   char text[32];
   int digits = 0;
-  do snprintf(text, sizeof(text), "%.*e", digits, value);
-  while (strtod(text, NULL) != value && ++digits < 17);
+  for (;; digits++) {
+    snprintf(text, sizeof(text), "%.*e", digits, value);
+    if (strtod(text, NULL) == value || digits == 16) break;
+    // Above a power of two the rounding interval is wider, so the next digit up can be the shortest match.
+    char *last = strchr(text, 'e') - 1;
+    if (*last == '9') continue;
+    ++*last;
+    if (strtod(text, NULL) == value) break;
+  }
   char *mark = strchr(text, 'e');
   int exponent = atoi(mark + 1);
   if (value && exponent < -6) {

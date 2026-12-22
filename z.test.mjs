@@ -215,3 +215,28 @@ test('a gap reset clears state written by events without a channel', t => {
   assert.equal(result.status, 0, result.stderr);
   assert.equal(JSON.parse(result.stdout).malformed, 0);
 });
+
+test('stream ratios print like JavaScript and unused helpers do not warn', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'z-ratio-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  copyFileSync(join(import.meta.dirname, 'crc16.z'), join(dir, 'crc16.z'));
+  const file = join(dir, 'ratio.z');
+  const log = join(dir, 'empty.log');
+  writeFileSync(log, '');
+  const pairs = [[0, 3], [40, 1], [1, 3], [1, 1e6], [1, 1e7], [1, 2 ** 24], [3, 3 * 2 ** 24], [1, 2 ** 44], [2 ** 53 - 1, 2]];
+  const program = {
+    stream: 'watch', checksum: 'crc16.z', state: ['seen'], totals: ['lines'], nodes: { one: ['add', 'lines', 1] },
+    rules: [['frame', true, { lines: 'one' }]],
+  };
+  for (const [report, expected] of [
+    [Object.fromEntries(pairs.map(([a, b], i) => ['r' + i, ['ratio', a, b]])),
+      Object.fromEntries(pairs.map(([a, b], i) => ['r' + i, a / b]))],
+    [{ lines: 'lines' }, { lines: 0 }],
+  ]) {
+    writeFileSync(file, JSON.stringify({ ...program, report }));
+    const result = z('run', file, log);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stderr, '');
+    assert.equal(result.stdout.trim(), JSON.stringify(expected));
+  }
+});
