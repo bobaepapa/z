@@ -31,8 +31,15 @@
     ["rx", true, {"responses": ["add", "responses", 1], "state.pending": 0, "total": ["add", "total", "elapsed"], "maximum": ["max", "maximum", "elapsed"]}]
   ],
   "report": {
-    "requests": "requests", "responses": "responses", "exceptions": "exceptions", "timeouts": "timeouts",
-    "crcErrors": "crcErrors", "malformed": "malformed", "unmatched": "unmatched", "dropped": "dropped", "unsupported": "unsupported",
+    "requests": "requests",
+    "responses": "responses",
+    "exceptions": "exceptions",
+    "timeouts": "timeouts",
+    "crcErrors": "crcErrors",
+    "malformed": "malformed",
+    "unmatched": "unmatched",
+    "dropped": "dropped",
+    "unsupported": "unsupported",
     "unresolved": ["sub", "requests", ["add", "responses", ["add", "exceptions", "timeouts"]]],
     "averageMs": ["ratio", "total", "responses"],
     "maxMs": ["when", "responses", "maximum"]

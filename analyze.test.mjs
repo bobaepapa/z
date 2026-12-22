@@ -28,7 +28,7 @@ function run(input) {
   const native = spawnSync(binary, [path], { cwd: directory, encoding: 'utf8', env: { PATH: '' } });
   assert.equal(native.status, 0, native.stderr);
   assert.equal(native.stderr, result.stderr);
-  assert.deepEqual(JSON.parse(native.stdout), JSON.parse(result.stdout));
+  assert.equal(native.stdout, result.stdout);
   return { report: JSON.parse(result.stdout), errors: result.stderr };
 }
 
@@ -148,4 +148,11 @@ test('interleaved channels keep separate pending requests', () => {
     rx.replace('CH1', 'CH2'), rx].join('\n'));
   assert.equal(report.responses, 2);
   assert.equal(report.unmatched, 1);
+});
+
+test('fractional means print the same digits in both analyzers', () => {
+  for (const [delays, mean] of [[[0, 0, 1], 1 / 3], [[40, 40, 40, 40, 40, 40, 40, 40, 40, 41], 40.1]]) {
+    const { report } = run(delays.flatMap(delay => [tx, rx.replace('130ms', (100 + delay) + 'ms')]).join('\n'));
+    assert.equal(report.averageMs, mean);
+  }
 });
