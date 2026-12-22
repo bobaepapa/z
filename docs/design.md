@@ -16,9 +16,13 @@ A single JAR can run wherever a compatible JVM is available. Target-specific bui
 
 ## Goals · 목표
 
-**Our first goal is to replace existing languages with Zera for systems programming and backend development.** We’ll evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that receives and analyzes traffic in real time. For each workload, we’ll compare the cost of changing the program and the resources it uses at runtime.
+**The main design goal is context with minimal parsing.** Only agents work in Zera, so one small query should show a part, what it uses and what uses it. We measure the tokens and lookups needed before the first correct edit.
 
-**1차 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Zera로 대체하는 것이다.** 시스템 프로그래밍에서는 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발에서는 통신 데이터를 실시간으로 받아 분석하는 서비스로 평가한다. 두 과제 모두 프로그램을 수정하는 데 드는 비용과 실행 시간, 메모리 사용량을 기존 언어로 만든 구현과 비교한다.
+**가장 중요한 설계 목표는 최소한의 파싱으로 맥락을 파악하게 하는 것이다.** Zera는 에이전트만 작업하는 언어이므로, 작은 조회 한 번으로 해당 부분과 그것이 참조하는 정의, 그것을 참조하는 곳을 알 수 있어야 한다. 첫 번째 올바른 수정을 하기 전까지 쓴 토큰 수와 조회 횟수를 측정한다.
+
+**The first adoption goal is to replace existing languages with Zera for systems programming and backend development.** We’ll evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that receives and analyzes traffic in real time. For each workload, we’ll compare the cost of changing the program and the resources it uses at runtime.
+
+**첫 도입 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Zera로 대체하는 것이다.** 시스템 프로그래밍에서는 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발에서는 통신 데이터를 실시간으로 받아 분석하는 서비스로 평가한다. 두 과제 모두 프로그램을 수정하는 데 드는 비용과 실행 시간, 메모리 사용량을 기존 언어로 만든 구현과 비교한다.
 
 - **Reduce editing costs.** For implementations that meet the same criteria, measure tokens read and written, retries and time to verification for one change.<br>
   **에이전트가 프로그램을 작성하고 수정하는 비용을 줄인다.** 같은 동작 조건을 만족하는 구현끼리 비교한다. 요구사항 변경 한 건을 끝낼 때까지 에이전트가 읽고 쓴 토큰 수, 재시도 횟수, 검증까지 걸린 시간을 측정한다.
@@ -152,6 +156,46 @@ With these entries added to the analyzer, the [sample log](../examples/sample.lo
 - Removing rows before the end of the file. The live monitoring service in stage 4 will need it.<br>
   파일이 끝나기 전에 행을 지우는 방법. 4단계의 실시간 모니터링 서비스에서 필요하다.
 
+### Context · 맥락 조회
+
+`context file id` answers the two questions an agent has before an edit: what does this part depend on, and what will a change affect?
+
+`context file id`는 수정하기 전에 알아야 할 두 가지, 즉 이 부분이 무엇에 의존하는지와 바꾸면 어디에 영향이 가는지를 한 번에 보여 준다.
+
+```console
+$ ./zera context crc16.zr step.feedback
+{"id":"step.feedback","type":"u16","instruction":["xor","shifted","poly"],"uses":[{"id":"step.shifted","type":"u16","instruction":["shr","acc",1]},{"id":"step.poly","type":"u16","instruction":["u16",40961]}],"usedBy":["step.result"]}
+```
+
+- The part itself is printed as `get` prints it.<br>
+  해당 부분은 `get`과 같은 형식으로 출력한다.
+- `uses` holds the definition of each part it refers to directly. Built-in names such as `acc`, `b0` and `slot` have no definition and are left out.<br>
+  `uses`에는 직접 참조하는 부분의 정의를 담는다. `acc`, `b0`, `slot` 같은 기본 제공 이름은 정의가 없으므로 넣지 않는다.
+- `usedBy` holds only IDs, which keeps the output small when many parts refer to one. An assignment counts as a use, so `state.pending` lists `rules.request.set.state.pending`.<br>
+  `usedBy`에는 ID만 담아, 참조하는 곳이 많아도 출력이 커지지 않게 한다. 값을 쓰는 곳도 포함하므로 `state.pending`을 조회하면 `rules.request.set.state.pending`이 나온다.
+- A `fold` or `repeat` uses the `result` node of its body block, so `main.result` lists `update.result`. A rule that updates a table and a `rows` report field both use that table.<br>
+  `fold`와 `repeat`은 본문 블록의 `result` 노드를 사용한다. 그래서 `main.result`를 조회하면 `update.result`가 나온다. 표를 갱신하는 규칙과 `rows`로 출력하는 보고서 필드는 그 표를 사용하는 것으로 본다.
+- A `reset` counts as a use of every state value, listed as `rules.gap.then`. A table update's `key` counts as a use of every key column.<br>
+  `reset`은 모든 state 값을 사용하는 것으로 보고 `rules.gap.then`처럼 표시한다. 표를 갱신하는 `key`는 그 표의 모든 키 열을 사용하는 것으로 본다.
+- For a rule, block, table or section, references inside it are left out. Only links across its boundary are listed.<br>
+  규칙, 블록, 표, 섹션을 조회하면 내부에서 서로 참조하는 것은 빼고 바깥과 이어진 참조만 보여 준다.
+
+**Rules for later work · 이후 작업에 적용할 규칙**
+
+- Every part a new feature adds has an ID that `get` and `edit` accept.<br>
+  새 기능이 추가하는 모든 부분은 `get`과 `edit`에서 쓸 수 있는 ID를 가진다.
+- Every reference a new feature adds appears in `uses` and `usedBy`, with a test.<br>
+  새 기능이 추가하는 모든 참조는 `uses`와 `usedBy`에 나와야 하며 테스트로 확인한다.
+- When a change needs information that `context` does not show, improve the query before asking agents to read the whole file.<br>
+  수정에 필요한 정보가 `context`에 나오지 않으면, 에이전트가 파일 전체를 읽게 하기 전에 조회 기능을 먼저 개선한다.
+
+**Not covered yet · 아직 정하지 않은 것**
+
+- Rule order. An earlier rule can stop an event before a later one runs, and `context` does not show this. Use `get file rules`.<br>
+  규칙 순서. 앞 규칙이 이벤트 처리를 끝내면 뒤 규칙은 실행되지 않지만 `context`에는 나오지 않는다. `get file rules`로 확인한다.
+- References across files, such as `crcOk` to the `checksum` graph.<br>
+  `crcOk`와 `checksum` 그래프처럼 파일 사이의 참조.
+
 ### Edit commands · 수정 명령
 
 `set` replaces one existing part. Most real changes touch several parts at once, and each step alone is invalid. A new node is rejected as unused until something refers to it. `edit` therefore applies a list of changes and checks the program once at the end.
@@ -162,6 +206,7 @@ With these entries added to the analyzer, the [sample log](../examples/sample.lo
 |---|---|
 | `get file` | List the IDs in each section<br>섹션별 ID 목록 출력 |
 | `get file id` | Print one part or a whole section<br>한 부분 또는 섹션 전체 출력 |
+| `context file id` | Print one part, the definitions it uses and the IDs that use it<br>한 부분과 그것이 참조하는 정의, 그것을 참조하는 ID 출력 |
 | `set file id value` | Replace one existing part<br>기존 부분 하나를 교체 |
 | `edit file changes` | Apply several changes together. `-` reads them from stdin<br>여러 변경을 함께 적용. `-`이면 stdin에서 읽음 |
 
@@ -227,8 +272,6 @@ This `edit` adds the function code statistics from the previous section:
 
 - Renaming a part together with every reference to it.<br>
   이름을 바꾸면서 참조하는 곳까지 함께 고치는 명령.
-- Listing the parts that refer to an ID.<br>
-  어떤 ID를 참조하는 곳을 모두 찾는 명령.
 
 ### Graph execution · 첫 실행 모델
 

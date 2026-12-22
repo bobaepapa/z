@@ -94,11 +94,15 @@ Programs can store and report values by key, and commands add, remove and edit e
 
 키별로 값을 저장하고 출력하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만들었다. 컴파일러와 런타임을 고치지 않고 수정 명령만으로 아래 통계를 `analyzer.zr`에 추가할 수 있다. 그래서 비교 실험에서 파일 전체 수정이 아니라 ID 단위 수정 비용을 잴 수 있다.
 
+The `context` command returns a part, the definitions it uses and the IDs that use it. Giving agents context with minimal parsing is the main design goal, and [the rules in the design](design.md#context--맥락-조회) apply to every stage below.
+
+`context` 명령은 한 부분과 그것이 참조하는 정의, 그것을 참조하는 ID를 보여 준다. 최소한의 파싱으로 맥락을 파악하게 하는 것이 가장 중요한 설계 목표이며, [설계 문서의 규칙](design.md#context--맥락-조회)을 아래 모든 단계에 적용한다.
+
 **2. Editing cost experiment / 수정 비용 비교**
 
-Add statistics by channel and device address. Merge slots with the same address within a channel, keep channels separate and preserve global totals. Prepare hidden tests first. Give independent sessions the same requirement, model, tool access and time budget. Start from the same tag. Record input/output tokens, retries, elapsed time, missed cases and changes to the compiler or runtime. Include tooling work in the cost. Repeat with reversed order and compare only correct outputs. Add change requests that stage 1 was not designed around, and fix the decision thresholds before the first run.
+Add statistics by channel and device address. Merge slots with the same address within a channel, keep channels separate and preserve global totals. Prepare hidden tests first. Give independent sessions the same requirement, model, tool access and time budget. Start from the same tag. Record input/output tokens, retries, elapsed time, missed cases and changes to the compiler or runtime. Include tooling work in the cost. Record the tokens and lookups spent on gathering context separately. Repeat with reversed order and compare only correct outputs. Add change requests that stage 1 was not designed around, and fix the decision thresholds before the first run.
 
-채널·장비 주소별 통계를 추가한다. 같은 채널에서 주소가 같으면 슬롯이 달라도 합산하고, 채널이 다르면 분리한다. 기존 전체 통계는 유지한다. 독립 검증용 테스트를 먼저 준비한다. 같은 태그에서 시작한 별도 세션에 같은 요구사항과 모델, 도구 권한, 제한 시간을 적용한다. 입출력 토큰, 재시도, 소요 시간, 놓친 사례와 컴파일러·런타임 변경량을 기록한다. 도구 수정 비용도 포함한다. 순서를 바꿔 반복하고 정확한 결과끼리 비교한다. 1단계에서 염두에 두지 않은 변경 과제도 넣고, 판단 기준 수치는 첫 실행 전에 정한다.
+채널·장비 주소별 통계를 추가한다. 같은 채널에서 주소가 같으면 슬롯이 달라도 합산하고, 채널이 다르면 분리한다. 기존 전체 통계는 유지한다. 독립 검증용 테스트를 먼저 준비한다. 같은 태그에서 시작한 별도 세션에 같은 요구사항과 모델, 도구 권한, 제한 시간을 적용한다. 입출력 토큰, 재시도, 소요 시간, 놓친 사례와 컴파일러·런타임 변경량을 기록한다. 도구 수정 비용도 포함한다. 맥락을 파악하는 데 쓴 토큰과 조회 횟수는 따로 기록한다. 순서를 바꿔 반복하고 정확한 결과끼리 비교한다. 1단계에서 염두에 두지 않은 변경 과제도 넣고, 판단 기준 수치는 첫 실행 전에 정한다.
 
 **Decision / 판단 기준** — If tool changes dominate, review the missing language operations first. If editing the graph dominates, compare node-level edits with whole-file edits. Initial implementation token counts are unavailable.
 
