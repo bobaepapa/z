@@ -16,12 +16,14 @@ A single JAR can run wherever a compatible JVM is available. Target-specific bui
 
 ## Goals · 목표
 
-**Our first goal is to replace existing languages with Zera for systems programming and backend development.** We’ll evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that receives and analyzes traffic in real time. For each workload, we’ll compare the cost of changing the program and the resources it uses at runtime.
+**The main design goal is context with minimal parsing.** Only agents work in Zera, so one small query should show a part, what it uses and what uses it. We measure the tokens and lookups needed before the first correct edit.
 
-**1차 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Zera로 대체하는 것이다.** 시스템 프로그래밍에서는 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발에서는 통신 데이터를 실시간으로 받아 분석하는 서비스로 평가한다. 두 과제 모두 프로그램을 수정하는 데 드는 비용과 실행 시간, 메모리 사용량을 기존 언어로 만든 구현과 비교한다.
+**가장 중요한 설계 목표는 최소한의 파싱으로 맥락을 파악하게 하는 것이다.** Zera는 에이전트만 작업하는 언어이므로, 작은 조회 한 번으로 해당 부분과 그것이 참조하는 정의, 그것을 참조하는 곳을 알 수 있어야 한다. 첫 번째 올바른 수정을 하기 전까지 쓴 토큰 수와 조회 횟수를 측정한다.
 
-- **Give context with minimal parsing.** This is the main design goal. Only agents work in Zera, so one small query should show a part, what it uses and what uses it. Measure the tokens and lookups needed before the first correct edit.<br>
-  **최소한의 파싱으로 맥락을 파악하게 한다.** 가장 중요한 설계 목표다. Zera는 에이전트만 작업하는 언어이므로, 작은 조회 한 번으로 해당 부분과 그것이 참조하는 정의, 그것을 참조하는 곳을 알 수 있어야 한다. 첫 번째 올바른 수정을 하기 전까지 쓴 토큰 수와 조회 횟수를 측정한다.
+**The first adoption goal is to replace existing languages with Zera for systems programming and backend development.** We’ll evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that receives and analyzes traffic in real time. For each workload, we’ll compare the cost of changing the program and the resources it uses at runtime.
+
+**첫 도입 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Zera로 대체하는 것이다.** 시스템 프로그래밍에서는 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발에서는 통신 데이터를 실시간으로 받아 분석하는 서비스로 평가한다. 두 과제 모두 프로그램을 수정하는 데 드는 비용과 실행 시간, 메모리 사용량을 기존 언어로 만든 구현과 비교한다.
+
 - **Reduce editing costs.** For implementations that meet the same criteria, measure tokens read and written, retries and time to verification for one change.<br>
   **에이전트가 프로그램을 작성하고 수정하는 비용을 줄인다.** 같은 동작 조건을 만족하는 구현끼리 비교한다. 요구사항 변경 한 건을 끝낼 때까지 에이전트가 읽고 쓴 토큰 수, 재시도 횟수, 검증까지 걸린 시간을 측정한다.
 - **Make errors cheaper to fix.** Report the failed rule and location, plus a reproducing input or path when possible. Let the agent rerun the same check after editing.<br>
@@ -171,6 +173,8 @@ $ ./zera context crc16.zr step.feedback
   `uses`에는 직접 참조하는 부분의 정의를 담는다. `acc`, `b0`, `slot` 같은 기본 제공 이름은 정의가 없으므로 넣지 않는다.
 - `usedBy` holds only IDs, which keeps the output small when many parts refer to one. An assignment counts as a use, so `state.pending` lists `rules.request.set.state.pending`.<br>
   `usedBy`에는 ID만 담아, 참조하는 곳이 많아도 출력이 커지지 않게 한다. 값을 쓰는 곳도 포함하므로 `state.pending`을 조회하면 `rules.request.set.state.pending`이 나온다.
+- A `fold` or `repeat` uses the `result` node of its body block, so `main.result` lists `update.result`. A rule that updates a table and a `rows` report field both use that table.<br>
+  `fold`와 `repeat`은 본문 블록의 `result` 노드를 사용한다. 그래서 `main.result`를 조회하면 `update.result`가 나온다. 표를 갱신하는 규칙과 `rows`로 출력하는 보고서 필드는 그 표를 사용하는 것으로 본다.
 - A `reset` counts as a use of every state value, listed as `rules.gap.then`. A table update's `key` counts as a use of every key column.<br>
   `reset`은 모든 state 값을 사용하는 것으로 보고 `rules.gap.then`처럼 표시한다. 표를 갱신하는 `key`는 그 표의 모든 키 열을 사용하는 것으로 본다.
 - For a rule, block, table or section, references inside it are left out. Only links across its boundary are listed.<br>
