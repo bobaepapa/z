@@ -60,9 +60,9 @@ static bool parse(char *line, Event *event) {
   }
   bool tx = take(&p, " TX ");
   if (!tx && !take(&p, " RX ")) return true;
-  if (!take(&p, "len=") || !number(&p, &event->length) || !isspace((unsigned char)*p)) return true;
+  if (!take(&p, "len=") || !number(&p, &event->length)) return true;
+  if (!isspace((unsigned char)*p)) return true;
   while (isspace((unsigned char)*p)) p++;
-  if (!*p) return true;
   if (!tx && !event->length && !strcmp(p, "(무응답)")) {
     event->kind = SILENCE;
     return true;
@@ -133,10 +133,18 @@ int main(int argc, char **argv) {
   char *line = NULL;
   size_t capacity = 0;
   uint64_t index = 0;
-  while (getline(&line, &capacity, file) >= 0) {
-    line[strcspn(line, "\r\n")] = 0;
-    Event event = {.line = ++index};
-    if (parse(line, &event)) process(event, lookup(event.channel));
+  ssize_t size;
+  while ((size = getline(&line, &capacity, file)) >= 0) {
+    char *start = line;
+    while (start < line + size) {
+      char *end = start + strcspn(start, "\r\n");
+      bool crlf = *end == '\r' && end[1] == '\n';
+      *end = 0;
+      Event event = {.line = ++index};
+      if (parse(start, &event)) process(event, lookup(event.channel));
+      if (end == line + size) break;
+      start = end + (crlf ? 2 : 1);
+    }
   }
   bool failed = !feof(file);
   if (failed) perror(argv[1]);

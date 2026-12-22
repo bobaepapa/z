@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 
-type Request = { time: number; slot: string; unit: number; fn: number; bytes: number };
+type Request = { time: number; slot: number; unit: number; fn: number; bytes: number };
 
 function validCrc(frame: Buffer) {
   let crc = 0xffff;
@@ -38,7 +38,7 @@ export async function analyze(path: string, checkCrc: (frame: Buffer) => boolean
       continue;
     }
     if (!line.startsWith('watch ')) continue;
-    const record = /^watch (\d+)ms (CH\d+)\/(slot\d+) (TX|RX) len=(\d+)\s+(.+)$/.exec(line);
+    const record = /^watch (\d+)ms (CH\d+)\/slot(\d+) (TX|RX) len=(\d+)\s+(.*)$/.exec(line);
     if (!record) {
       const channel = /^watch (?:\d+ms )?(CH\d+)\b/.exec(line);
       if (channel) pending.delete(channel[1]);
@@ -46,12 +46,13 @@ export async function analyze(path: string, checkCrc: (frame: Buffer) => boolean
       counts.malformed++;
       continue;
     }
-    const [, stamp, channel, slot, direction, length, data] = record;
+    const [, stamp, channel, slotText, direction, length, data] = record;
+    const slot = Number(slotText);
     const time = Number(stamp);
     if (direction === 'TX') pending.delete(channel);
     const request = pending.get(channel);
     const paired = request && request.slot === slot && time >= request.time;
-    if (direction === 'RX' && length === '0' && data === '(무응답)') {
+    if (direction === 'RX' && Number(length) === 0 && data === '(무응답)') {
       if (paired) {
         counts.timeouts++;
         pending.delete(channel);
@@ -69,7 +70,7 @@ export async function analyze(path: string, checkCrc: (frame: Buffer) => boolean
     const [unit, fn] = frame;
     if (!checkCrc(frame)) {
       counts.crcErrors++;
-      console.error(`line ${lineNumber}: CRC ${channel}/${slot} ${direction}`);
+      console.error(`line ${lineNumber}: CRC ${channel}/slot${slot} ${direction}`);
       continue;
     }
     if (direction === 'TX') {

@@ -32,6 +32,31 @@ function run(input) {
   return { report: JSON.parse(result.stdout), errors: result.stderr };
 }
 
+test('CR, LF and CRLF preserve records and diagnostic line numbers', () => {
+  const expected = run(sample);
+  for (const separator of ['\r', '\r\n']) {
+    assert.deepEqual(run(sample.trimEnd().replaceAll('\n', separator)), expected);
+  }
+  assert.deepEqual(run(sample.replace('\n', '\r\n').replace('POLL ESP_OK\n', 'POLL ESP_OK\r')), expected);
+});
+
+test('an empty RX payload after a separator leaves the request pending', () => {
+  for (const padding of ['  ', ' ', '\t']) {
+    const { report } = run([tx, 'watch 110ms CH1/slot1 RX len=9' + padding, rx].join('\n'));
+    assert.equal(report.malformed, 1);
+    assert.equal(report.responses, 1);
+    assert.equal(report.unresolved, 0);
+  }
+});
+
+test('slot numbers match regardless of zero padding', () => {
+  const padded = rx.replace('slot1', 'slot01');
+  const { report, errors } = run([tx, padded, padded.replace('3B F3', '00 00')].join('\n'));
+  assert.equal(report.responses, 1);
+  assert.equal(report.averageMs, 30);
+  assert.equal(errors, 'line 3: CRC CH1/slot1 RX\n');
+});
+
 test('invalid payloads, unsupported functions and unmatched frames', () => {
   const { report } = run([
     'console ready', tx, rx.replace('len=9', 'len=8'), rx.replace('04 00', '04 GG'),
