@@ -38,7 +38,7 @@ export async function analyze(path: string, checkCrc: (frame: Buffer) => boolean
       continue;
     }
     if (!line.startsWith('watch ')) continue;
-    const record = /^watch (\d+)ms (CH\d+)\/slot(\d+) (TX|RX) len=(\d+)\s+(.*)$/.exec(line);
+    const record = /^watch (\d+)ms (CH\d+)\/slot(\d+) (TX|RX) len=(\d+)[ \t\v\f\u00a0]+(.*)$/s.exec(line);
     if (!record) {
       const channel = /^watch (?:\d+ms )?(CH\d+)\b/.exec(line);
       if (channel) pending.delete(channel[1]);

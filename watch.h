@@ -61,8 +61,11 @@ static bool parse(char *line, Event *event) {
   bool tx = take(&p, " TX ");
   if (!tx && !take(&p, " RX ")) return true;
   if (!take(&p, "len=") || !number(&p, &event->length)) return true;
-  if (!isspace((unsigned char)*p)) return true;
-  while (isspace((unsigned char)*p)) p++;
+  char *separator = p;
+  do {
+    p += strspn(p, " \t\v\f");
+  } while (take(&p, "\xc2\xa0"));
+  if (p == separator) return true;
   if (!tx && !event->length && !strcmp(p, "(무응답)")) {
     event->kind = SILENCE;
     return true;
@@ -135,6 +138,10 @@ int main(int argc, char **argv) {
   uint64_t index = 0;
   ssize_t size;
   while ((size = getline(&line, &capacity, file)) >= 0) {
+    // Keep embedded NULs inside the record without letting them terminate C strings.
+    for (ssize_t i = 0; i < size; i++) {
+      if (line[i] == '\0') line[i] = '\x01';
+    }
     char *start = line;
     while (start < line + size) {
       char *end = start + strcspn(start, "\r\n");

@@ -41,12 +41,22 @@ test('CR, LF and CRLF preserve records and diagnostic line numbers', () => {
 });
 
 test('an empty RX payload after a separator leaves the request pending', () => {
-  for (const padding of ['  ', ' ', '\t']) {
+  for (const padding of ['  ', ' ', '\t', '\u00a0', ' \u00a0\t']) {
     const { report } = run([tx, 'watch 110ms CH1/slot1 RX len=9' + padding, rx].join('\n'));
     assert.equal(report.malformed, 1);
     assert.equal(report.responses, 1);
     assert.equal(report.unresolved, 0);
   }
+});
+
+test('embedded NUL bytes cannot start a record or hide a malformed payload', () => {
+  const damaged = rx.replace('3B F3', '00 00');
+  const { report, errors } = run(['console\0' + tx, rx, tx, rx + '\0tail', rx, damaged].join('\r'));
+  assert.equal(report.requests, 1);
+  assert.equal(report.unmatched, 1);
+  assert.equal(report.malformed, 1);
+  assert.equal(report.responses, 1);
+  assert.equal(errors, 'line 6: CRC CH1/slot1 RX\n');
 });
 
 test('slot numbers match regardless of zero padding', () => {
