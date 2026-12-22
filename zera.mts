@@ -4,6 +4,8 @@ import {
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { text } from 'node:stream/consumers';
+import { applyChanges, findPart, object, setPart } from './edit.mts';
 import { streamDriver } from './stream.mts';
 
 type Kind = 'bytes' | 'u16' | 'bool';
@@ -11,10 +13,6 @@ type Block = Record<string, unknown>;
 type Value = number | boolean | Buffer;
 type Frame = { input?: Buffer; acc?: number; byte?: number; values: Map<string, Value> };
 type Expression = { type: Kind; evaluate: (frame: Frame) => Value };
-
-function object(value: unknown): value is Block {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
 
 function fail(id: string, reason: string): never {
   throw Error(id + ': ' + reason);
@@ -171,10 +169,12 @@ function prepare(path: string, program: Block) {
 }
 
 async function cli(args: string[]) {
-  const arity = new Map([['check', 2], ['run', 3], ['get', 3], ['set', 4], ['analyze', 3], ['build', 4]]);
+  const arity = new Map([
+    ['check', [2]], ['run', [3]], ['get', [2, 3]], ['set', [4]], ['edit', [3]], ['analyze', [3]], ['build', [4]],
+  ]);
   const [command, path, arg, replacement] = args;
-  if (!path || args.length !== arity.get(command) || (command === 'build' && arg !== '-o')) {
-    throw Error('Usage: zera build file -o output | run file hex | analyze file log | check file | get file block.node | set file block.node instruction');
+  if (!path || !arity.get(command)?.includes(args.length) || (command === 'build' && arg !== '-o')) {
+    throw Error('Usage: zera build file -o output | run file hex | analyze file log | check file | get file [id] | set file id value | edit file changes|-');
   }
   if (command === 'build' || command === 'run') {
     const plan = prepare(path, readProgram(path));
@@ -211,21 +211,44 @@ async function cli(args: string[]) {
     return;
   }
   if (command === 'set') {
-    const target = realpathSync(path);
-    const lock = target + '.lock';
-    const fd = openSync(lock, 'wx', statSync(target).mode);
-    try {
-      execute(command, target, arg, replacement, fd);
-      renameSync(lock, target);
-    } catch (error) {
-      unlinkSync(lock);
-      throw error;
-    } finally {
-      closeSync(fd);
-    }
+    const value = parseJson(replacement, arg);
+    save(path, program => setPart(program, arg, value));
     return;
   }
-  execute(command, path, arg);
+  if (command === 'edit') {
+    const changes = parseJson(arg === '-' ? await text(process.stdin) : arg, 'edit');
+    if (!Array.isArray(changes) || !changes.length) throw Error('edit: Expected nonempty array of changes');
+    save(path, program => applyChanges(program, changes));
+    return;
+  }
+  const program = readProgram(path);
+  if (command === 'get') console.log(JSON.stringify(describe(path, program, arg)));
+  else prepare(path, program);
+}
+
+function parseJson(source: string, name: string): unknown {
+  try {
+    return JSON.parse(source);
+  } catch (error) {
+    throw Error(name + ': Invalid JSON: ' + (error as Error).message);
+  }
+}
+
+function save(path: string, change: (program: Block) => Block) {
+  const target = realpathSync(path);
+  const lock = target + '.lock';
+  const fd = openSync(lock, 'wx', statSync(target).mode);
+  try {
+    const program = change(readProgram(target));
+    prepare(target, program);
+    writeFileSync(fd, format(program));
+    renameSync(lock, target);
+  } catch (error) {
+    unlinkSync(lock);
+    throw error;
+  } finally {
+    closeSync(fd);
+  }
 }
 
 function readProgram(path: string) {
@@ -246,34 +269,23 @@ function format(program: Block) {
     if (object(value)) {
       const lines = Object.entries(value).map(([key, item]) => '    ' + JSON.stringify(key) + ': ' + inline(item));
       if (lines.length) text = '{\n' + lines.join(',\n') + '\n  }';
-    } else if (Array.isArray(value) && value.some(Array.isArray)) {
-      text = '[\n' + value.map(item => '    ' + inline(item)).join(',\n') + '\n  ]';
     }
     return '  ' + JSON.stringify(name) + ': ' + text;
   });
   return '{\n' + sections.join(',\n') + '\n}\n';
 }
 
-function execute(command: string, path: string, arg: string, replacement = '', fd?: number) {
-  const program = readProgram(path);
-  if (command === 'get' || command === 'set') {
-    const [name, key] = arg.split('.');
-    if (Object.hasOwn(program, 'stream') && name !== 'nodes') fail(arg, 'unknown node');
-    const nodes = program[name];
-    if (arg !== name + '.' + key || !object(nodes) || !Object.hasOwn(nodes, key)) fail(arg, 'unknown node');
-    if (command === 'get') {
-      const plan = prepare(path, program);
-      const type = 'nodeTypes' in plan ? plan.nodeTypes.get(key) : plan.types.get(arg);
-      if (!type) fail(arg, 'unknown node');
-      console.log(JSON.stringify({ id: arg, type, instruction: nodes[key] }));
-      return;
-    }
-    nodes[key] = JSON.parse(replacement);
+function describe(path: string, program: Block, id?: string) {
+  if (id === undefined) {
     prepare(path, program);
-    writeFileSync(fd!, format(program));
-    return;
+    return Object.fromEntries(Object.entries(program).map(([name, value]) => [name, object(value) ? Object.keys(value) : value]));
   }
-  prepare(path, program);
+  const part = findPart(program, id);
+  const plan = prepare(path, program);
+  if (part.list) return { id };
+  const type = !('nodeTypes' in plan) ? plan.types.get(id)
+    : id.startsWith('nodes.') ? plan.nodeTypes.get(id.slice('nodes.'.length)) : undefined;
+  return type ? { id, type, instruction: part.value } : { id, value: part.value };
 }
 
 try {

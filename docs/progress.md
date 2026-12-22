@@ -88,11 +88,11 @@ The alpha passed on macOS ARM64 and [Ubuntu 24.04 CI](https://github.com/bobaepa
 
 ## Roadmap for review / 검토할 개발 계획
 
-**1. Editable language / 수정할 수 있는 언어**
+**1. Editable language (done) / 수정할 수 있는 언어 (완료)**
 
-Add keyed tables and commands that add, remove and edit every part of a program by ID. The current stream format cannot store or report values by device address, so running the experiment first would measure compiler work. This stage is done when the statistics below can be written in `analyzer.zr` alone.
+Programs can store and report values by key, and commands add, remove and edit every part of a program by ID. The statistics below can be added to `analyzer.zr` with the edit commands alone, without changing the compiler or runtime. The experiment can therefore measure edits by ID instead of whole-file edits.
 
-키별로 값을 저장하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만든다. 현재 스트림 형식으로는 장비 주소별 값을 저장하거나 출력할 수 없어서, 비교 실험을 먼저 하면 컴파일러 개발 비용을 재게 된다. 아래 통계를 `analyzer.zr`만 고쳐서 만들 수 있으면 완료다.
+키별로 값을 저장하고 출력하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만들었다. 컴파일러와 런타임을 고치지 않고 수정 명령만으로 아래 통계를 `analyzer.zr`에 추가할 수 있다. 그래서 비교 실험에서 파일 전체 수정이 아니라 ID 단위 수정 비용을 잴 수 있다.
 
 **2. Editing cost experiment / 수정 비용 비교**
 

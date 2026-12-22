@@ -61,12 +61,174 @@ In [analyzer.zr](../analyzer.zr), `stream: "watch"` consumes one event per line.
   `state`는 채널마다, `totals`는 파일 전체에 하나씩 두는 u64 변수다. 모두 0에서 시작한다.
 - `nodes` defines expressions over the incoming event and state. Inspect one with `./zera get analyzer.zr nodes.paired`. Frame bytes occupy `b0` through `b255`, with zero padding.<br>
   `nodes`는 이벤트를 받았을 때의 상태와 입력을 참조하는 식이다. `./zera get analyzer.zr nodes.paired`로 이름과 타입, 식을 확인한다. `b0`부터 `b255`까지는 프레임 바이트이며 프레임 뒤는 0으로 채운다.
-- Each rule specifies an event kind, a Boolean predicate, assignments and an optional action. The first match wins unless it specifies `continue`. Expressions read values from the start of the event.<br>
-  `rules`는 이벤트 종류, bool 조건, 변경할 변수와 식, 선택 동작 순으로 쓴다. 위에서부터 첫 번째로 맞는 규칙을 실행한다. `continue`가 있으면 다음 규칙도 검사한다. 모든 식은 이 이벤트의 첫 변경 전 값을 읽는다.
+- `rules` is an ordered object of named rules. Each has `on` (event kind), `when` (Boolean predicate), `set` (assignments) and an optional `then` (action). The first match wins unless `then` is `continue`. Expressions read values from the start of the event.<br>
+  `rules`는 이름을 붙인 규칙을 순서대로 담은 객체다. 규칙마다 `on`(이벤트 종류), `when`(bool 조건), `set`(변경할 변수와 식)을 쓰고, 필요하면 `then`(동작)을 더한다. 위에서부터 첫 번째로 맞는 규칙을 실행한다. `then`이 `continue`이면 다음 규칙도 검사한다. 모든 식은 이 이벤트의 첫 변경 전 값을 읽는다.
 - `frame` matches TX and RX. `reset` clears the current channel, or all channels if none is known. `diagnose` writes the CRC error location to stderr.<br>
   `frame`은 TX와 RX에 모두 적용된다. `reset`은 해당 채널의 상태를 초기화한다. 채널을 특정할 수 없는 이벤트에서는 모든 채널을 초기화한다. `diagnose`는 CRC 오류 위치를 stderr에 쓴다.
 - `report` produces JSON from totals at EOF. A zero denominator in `ratio` or a zero first argument in `when` yields null.<br>
   `report`는 파일 끝에서 전체 집계값으로 JSON을 만든다. `ratio`의 분모가 0이거나 `when`의 첫 값이 0이면 null을 출력한다.
+
+### Keyed tables · 키별 표
+
+`state` is per channel and `totals` is per file. A table keeps u64 values for each key that appears in the log. This example counts requests by Modbus function code. Existing rules and fields are omitted.
+
+`state`는 채널마다, `totals`는 파일 전체에 하나씩 값을 둔다. 표는 로그에 나온 키마다 u64 값을 따로 저장한다. 아래는 Modbus function code별로 요청을 세는 예다. 기존 규칙과 필드는 생략했다.
+
+```json
+{
+  "tables": {
+    "functions": {
+      "keys": {"code": "u64"},
+      "values": ["requests", "responses", "timeouts", "total"],
+      "limit": 256
+    }
+  },
+  "rules": {
+    "timeout": {"on": "silence", "when": "paired", "set": {
+      "functions": {"key": ["state.fn"], "set": {"timeouts": ["add", "functions.timeouts", 1]}}
+    }},
+    "request": {"on": "tx", "when": true, "set": {
+      "functions": {"key": ["b1"], "set": {"requests": ["add", "functions.requests", 1]}}
+    }},
+    "response": {"on": "rx", "when": true, "set": {
+      "functions": {"key": ["state.fn"], "set": {
+        "responses": ["add", "functions.responses", 1],
+        "total": ["add", "functions.total", "elapsed"]
+      }}
+    }}
+  },
+  "report": {
+    "byFunction": ["rows", "functions", {
+      "code": "functions.code",
+      "requests": "functions.requests",
+      "timeouts": "functions.timeouts",
+      "averageMs": ["ratio", "functions.total", "functions.responses"]
+    }]
+  }
+}
+```
+
+With these entries added to the analyzer, the [sample log](../examples/sample.log) should add this field to the report:
+
+분석기에 이 항목들을 추가하면 [합성 로그](../examples/sample.log)의 보고서에 다음 필드가 추가되어야 한다.
+
+```json
+{"byFunction":[{"code":3,"requests":3,"timeouts":0,"averageMs":30},{"code":4,"requests":2,"timeouts":1,"averageMs":50}]}
+```
+
+**Declaration · 선언**
+
+- `keys` lists one or more key columns in order. A column is `u64` or `text`. The only `text` value is the event's `channel`, which can be used only as a key.<br>
+  `keys`에는 키 열을 순서대로 하나 이상 적는다. 타입은 `u64` 또는 `text`다. `text`로 쓸 수 있는 값은 이벤트의 `channel`뿐이며 키로만 쓴다.
+- `values` lists u64 columns that start at zero. Key and value names must differ within a table. A table name cannot match a total, node or built-in name.<br>
+  `values`에는 0에서 시작하는 u64 열을 적는다. 한 표 안에서 키와 값의 이름은 서로 달라야 한다. 표 이름은 `totals`, 노드, 기본 제공 이름과 겹칠 수 없다.
+- `limit` is required and sets the maximum number of rows, from 1 to 65535.<br>
+  `limit`은 반드시 적는다. 최대 행 수이며 범위는 1~65535다.
+
+**Updates · 갱신**
+
+- Each rule names the row it updates, because the same key can come from different places. The function code is `b1` in a request but `state.fn` when no response arrives.<br>
+  갱신할 행의 키는 규칙마다 지정한다. 같은 키라도 이벤트에 따라 값을 읽는 곳이 다르기 때문이다. function code는 요청에서는 `b1`, 무응답에서는 `state.fn`에 있다.
+- `key` has one expression per key column. The first update to a key creates its row. A rule can update one row per table.<br>
+  `key`에는 키 열마다 식을 하나씩 적는다. 처음 나온 키를 갱신하면 행이 생긴다. 규칙 하나는 표마다 한 행만 갱신할 수 있다.
+- `table.column` refers to the selected row and is valid only inside `set`. Nodes, predicates and `key` cannot read tables. As with totals, expressions read values from the start of the event, even after a `continue` rule.<br>
+  `표.열`은 선택한 행의 값이며 `set` 안에서만 쓸 수 있다. 노드, 조건, `key`에서는 표를 읽을 수 없다. `totals`와 마찬가지로 `continue` 규칙을 거친 뒤에도 이벤트 시작 시점의 값을 읽는다.
+- `reset` does not clear tables. Rows last until the end of the file, so a gap in the log does not erase statistics.<br>
+  `reset`은 표를 지우지 않는다. 행은 파일 끝까지 남으므로 로그가 누락돼도 통계는 유지된다.
+- Adding a row beyond `limit` stops the program with exit code 2. It names the table and log line on stderr and prints no report.<br>
+  행 수가 `limit`을 넘으면 종료 코드 2로 끝낸다. stderr에 표 이름과 로그 행 번호를 쓰고 보고서는 출력하지 않는다.
+
+**Report · 출력**
+
+- `rows` prints an array with one object per row, or `[]` for an empty table. Its fields can use the row's columns, totals, `ratio` and `when`.<br>
+  `rows`는 행마다 객체 하나를 담은 배열을 출력한다. 표가 비어 있으면 `[]`이다. 각 필드에는 그 행의 열과 `totals`, `ratio`, `when`을 쓸 수 있다.
+- Rows are sorted by key columns in declaration order. `u64` keys sort by value. `text` keys sort by numeric value, then by length, so channels `1`, `01`, `2` and `10` appear in that order and `1` and `01` stay separate.<br>
+  행은 선언한 키 열 순서로 정렬한다. `u64`는 값 순이다. `text`는 숫자로 읽은 값, 길이 순이다. 채널은 `1`, `01`, `2`, `10` 순으로 나오며 `1`과 `01`은 서로 다른 키다.
+- A `text` column prints as a JSON string. An event without a channel uses a `null` key, which sorts first.<br>
+  `text` 열은 JSON 문자열로 출력한다. 채널이 없는 이벤트의 키는 `null`이며 맨 앞에 온다.
+
+**Not covered yet · 아직 정하지 않은 것**
+
+- Removing rows before the end of the file. The live monitoring service in stage 4 will need it.<br>
+  파일이 끝나기 전에 행을 지우는 방법. 4단계의 실시간 모니터링 서비스에서 필요하다.
+
+### Edit commands · 수정 명령
+
+`set` replaces one existing part. Most real changes touch several parts at once, and each step alone is invalid. A new node is rejected as unused until something refers to it. `edit` therefore applies a list of changes and checks the program once at the end.
+
+`set`은 기존 부분 하나를 바꾼다. 실제 수정은 대개 여러 곳을 함께 바꿔야 하고, 한 곳만 바꾼 상태는 검사를 통과하지 못한다. 예를 들어 새 노드는 다른 곳에서 참조하기 전까지 미사용 노드로 거부된다. 그래서 `edit`은 변경 목록을 모두 적용한 뒤 한 번만 검사한다.
+
+| Command / 명령 | Effect / 동작 |
+|---|---|
+| `get file` | List the IDs in each section<br>섹션별 ID 목록 출력 |
+| `get file id` | Print one part or a whole section<br>한 부분 또는 섹션 전체 출력 |
+| `set file id value` | Replace one existing part<br>기존 부분 하나를 교체 |
+| `edit file changes` | Apply several changes together. `-` reads them from stdin<br>여러 변경을 함께 적용. `-`이면 stdin에서 읽음 |
+
+This `edit` adds the function code statistics from the previous section:
+
+앞 절의 function code별 통계를 추가하는 `edit`은 다음과 같다.
+
+```json
+[
+  ["add", "tables.functions", {"keys": {"code": "u64"}, "values": ["requests", "responses", "timeouts", "total"], "limit": 256}],
+  ["add", "rules.timeout.set.functions", {"key": ["state.fn"], "set": {"timeouts": ["add", "functions.timeouts", 1]}}],
+  ["add", "rules.request.set.functions", {"key": ["b1"], "set": {"requests": ["add", "functions.requests", 1]}}],
+  ["add", "rules.response.set.functions", {"key": ["state.fn"], "set": {"responses": ["add", "functions.responses", 1], "total": ["add", "functions.total", "elapsed"]}}],
+  ["add", "report.byFunction", ["rows", "functions", {"code": "functions.code", "requests": "functions.requests", "timeouts": "functions.timeouts", "averageMs": ["ratio", "functions.total", "functions.responses"]}]]
+]
+```
+
+**Named rules · 규칙 이름**
+
+- Rules are an ordered object of named rules. An index would point to a different rule after an insertion, while a name stays the same. Errors use the name too.<br>
+  규칙은 이름을 붙여 순서가 있는 객체로 쓴다. 번호로 가리키면 중간에 규칙을 넣을 때 다른 규칙을 가리키게 되지만 이름은 그대로다. 오류 메시지에도 이름을 쓴다.
+- A rule has `on` (event kind), `when` (predicate), `set` (updates) and an optional `then` (action).<br>
+  규칙은 `on`(이벤트 종류), `when`(조건), `set`(변경할 값)과 선택 항목 `then`(동작)으로 쓴다.
+- An array of rules is rejected.<br>
+  배열로 쓴 규칙은 받지 않는다.
+
+```json
+{
+  "rules": {
+    "clear": {"on": "tx", "when": true, "set": {"state.pending": 0}, "then": "continue"},
+    "stray": {"on": "rx", "when": ["not", "matches"], "set": {"unmatched": ["add", "unmatched", 1]}}
+  }
+}
+```
+
+**IDs · ID**
+
+- An ID is the path of keys in the file, such as `nodes.paired`, `rules.request.when`, `tables.functions.limit` or `report.byFunction.code`. In a graph program it is a block (`step`) or a node (`step.poly`).<br>
+  ID는 파일 안의 키를 차례로 이은 경로다. 예를 들면 `nodes.paired`, `rules.request.when`, `tables.functions.limit`, `report.byFunction.code`다. 그래프 프로그램에서는 블록(`step`)이나 노드(`step.poly`)를 가리킨다.
+- `rules.request.set.state.pending` is the update to `state.pending`. `rules.request.set.functions.set.requests` is one column of a table update.<br>
+  `rules.request.set.state.pending`은 `state.pending`을 바꾸는 식이다. `rules.request.set.functions.set.requests`는 표 갱신에서 열 하나를 가리킨다.
+- `state.sent`, `totals.requests` and `tables.functions.values.total` name entries in lists. They can be added or removed but have no value.<br>
+  `state.sent`, `totals.requests`, `tables.functions.values.total`은 목록에 있는 이름이다. 추가하거나 삭제할 수 있지만 값은 없다.
+- An expression is replaced as a whole. Name a part as a node to edit it separately.<br>
+  식은 통째로 바꾼다. 식의 일부만 따로 고치려면 그 부분을 노드로 만든다.
+
+**Changes · 변경**
+
+- `["set", id, value]` replaces a part that exists. `["add", id, value]` creates one that does not. `["remove", id]` deletes one. List names use `["add", id]`.<br>
+  `["set", id, 값]`은 있는 부분을 바꾸고 `["add", id, 값]`은 없는 부분을 만든다. `["remove", id]`는 삭제한다. 목록의 이름은 `["add", id]`로 추가한다.
+- `add` puts the part at the end of its section. A fourth value names the sibling to insert before, because the first matching rule wins: `["add", "rules.slow", {...}, "request"]`.<br>
+  `add`는 해당 섹션의 맨 끝에 넣는다. 규칙은 먼저 맞는 것이 실행되므로 순서가 중요하다. 네 번째 값에 이름을 쓰면 그 항목 앞에 넣는다. 예: `["add", "rules.slow", {...}, "request"]`.
+- The first table creates the `tables` section and removing the last one deletes it.<br>
+  첫 표를 추가하면 `tables` 섹션이 생기고 마지막 표를 삭제하면 섹션도 없어진다.
+- Changes apply in order. The file is replaced only if all of them apply and the result passes every check. Otherwise it stays unchanged and the exit code is 2.<br>
+  변경은 적은 순서대로 적용한다. 모두 적용되고 결과가 검사를 통과해야 파일을 교체한다. 하나라도 실패하면 파일은 그대로이고 종료 코드는 2다.
+- A change that cannot be applied is reported by position and ID, such as `edit[2]: rules.request already exists`. A failed check names the part of the program.<br>
+  적용할 수 없는 변경은 `edit[2]: rules.request already exists`처럼 순서와 ID로 알린다. 검사에서 실패하면 프로그램에서 문제가 있는 부분을 알린다.
+- Lines for parts that did not change stay the same, except for a trailing comma where a neighbor was added or removed.<br>
+  바꾸지 않은 부분의 줄은 그대로 둔다. 바로 뒤 항목을 추가하거나 삭제해서 줄 끝의 쉼표가 바뀌는 경우는 예외다.
+
+**Not covered yet · 아직 정하지 않은 것**
+
+- Renaming a part together with every reference to it.<br>
+  이름을 바꾸면서 참조하는 곳까지 함께 고치는 명령.
+- Listing the parts that refer to an ID.<br>
+  어떤 ID를 참조하는 곳을 모두 찾는 명령.
 
 ### Graph execution · 첫 실행 모델
 
@@ -87,9 +249,9 @@ Both loops start with the seed and pass each result to the next iteration. Zero 
 
 두 반복 모두 seed 노드의 값에서 시작해 각 회차의 반환값을 다음 acc로 쓴다. 반복 횟수가 0이면 seed를 반환한다. 반복 본문 블록은 한 곳에서만 참조할 수 있다.
 
-The CLI checks the entire graph for type errors, invalid references, cycles and unused nodes. Incremental checks are planned. `get` prints the type and instruction. `set` replaces the file only after validating the edit. Validation errors produce JSON on stderr and exit code 2.
+The CLI checks the entire graph for type errors, invalid references, cycles and unused nodes. Incremental checks are planned. `get` prints a node's type and instruction. `set` and `edit` replace the file only after validating the result. Validation errors produce JSON on stderr and exit code 2.
 
-현재 CLI는 실행과 수정 전에 전체 그래프의 타입, 참조, 순환, 미사용 노드를 검사한다. 변경 범위만 검사하는 최적화는 후속 작업이다. `get`은 타입과 명령을 출력하고 `set`은 기존 노드 하나를 바꾼 뒤 검사를 통과하면 파일을 교체한다. 실패 시 stderr에 JSON 오류를 출력하고 종료 코드 2를 반환한다.
+현재 CLI는 실행과 수정 전에 전체 그래프의 타입, 참조, 순환, 미사용 노드를 검사한다. 변경 범위만 검사하는 최적화는 후속 작업이다. `get`으로 노드를 조회하면 타입과 명령을 출력한다. `set`과 `edit`은 수정한 결과가 검사를 통과해야 파일을 교체한다. 실패 시 stderr에 JSON 오류를 출력하고 종료 코드 2를 반환한다.
 
 ```sh
 ./zera run crc16.zr 010300000002

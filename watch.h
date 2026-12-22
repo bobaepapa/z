@@ -137,6 +137,95 @@ static void reset(const char *name) {
   unassigned = (State){0};
 }
 
+typedef union {
+  uint64_t number;
+  const char *text;
+} Key;
+
+typedef struct {
+  uint64_t line;
+  uint64_t *old, *values;
+  Key keys[];
+} Row;
+
+typedef struct {
+  const char *name, *types;
+  size_t keys, values, limit, count, capacity;
+  Row **rows;
+} Table;
+
+// Channel numbers can exceed 64 bits, so digits are compared without converting them.
+static inline int compare_text(const char *a, const char *b) {
+  if (!a || !b) return (a != NULL) - (b != NULL);
+  const char *x = a + strspn(a, "0");
+  const char *y = b + strspn(b, "0");
+  size_t m = strlen(x), n = strlen(y);
+  if (m != n) return m < n ? -1 : 1;
+  int order = strcmp(x, y);
+  if (order) return order;
+  m = strlen(a);
+  n = strlen(b);
+  return (m > n) - (m < n);
+}
+
+static inline int compare_keys(const Table *table, const Key *a, const Key *b) {
+  for (size_t i = 0; i < table->keys; i++) {
+    int order = table->types[i] == 't' ? compare_text(a[i].text, b[i].text)
+                                       : (a[i].number > b[i].number) - (a[i].number < b[i].number);
+    if (order) return order;
+  }
+  return 0;
+}
+
+static inline Row *select_row(Table *table, uint64_t line, const Key *key) {
+  size_t low = 0, high = table->count;
+  while (low < high) {
+    size_t middle = low + (high - low) / 2;
+    Row *row = table->rows[middle];
+    int order = compare_keys(table, key, row->keys);
+    if (!order) {
+      // An event can select a row more than once, but reads must see its values from before the event.
+      if (row->line != line) {
+        memcpy(row->old, row->values, table->values * sizeof(*row->old));
+        row->line = line;
+      }
+      return row;
+    }
+    if (order < 0) high = middle;
+    else low = middle + 1;
+  }
+  if (table->count == table->limit) {
+    fprintf(stderr, "line %" PRIu64 ": table %s exceeds limit %zu\n", line, table->name, table->limit);
+    exit(2);
+  }
+  if (table->count == table->capacity) {
+    size_t capacity = table->capacity ? table->capacity * 2 : 16;
+    Row **rows = realloc(table->rows, capacity * sizeof(*rows));
+    if (!rows) exit(2);
+    table->rows = rows;
+    table->capacity = capacity;
+  }
+  Row *row = calloc(1, sizeof(*row) + table->keys * sizeof(Key) + 2 * table->values * sizeof(uint64_t));
+  if (!row) exit(2);
+  row->line = line;
+  row->old = (uint64_t *)(row->keys + table->keys);
+  row->values = row->old + table->values;
+  for (size_t i = 0; i < table->keys; i++) {
+    row->keys[i] = key[i];
+    // The event's channel points into the line buffer.
+    if (table->types[i] == 't' && key[i].text && !(row->keys[i].text = strdup(key[i].text))) exit(2);
+  }
+  memmove(table->rows + low + 1, table->rows + low, (table->count - low) * sizeof(*table->rows));
+  table->rows[low] = row;
+  table->count++;
+  return row;
+}
+
+static inline void put_text(const char *text) {
+  if (text) printf("\"%s\"", text);
+  else fputs("null", stdout);
+}
+
 // Matches JavaScript number formatting for the finite, nonnegative values a ratio can produce.
 static inline void put_ratio(double value) {
   char text[32];
