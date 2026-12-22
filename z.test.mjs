@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, linkSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -8,6 +8,31 @@ import test from 'node:test';
 function z(...args) {
   return spawnSync('./z', args, { cwd: import.meta.dirname, encoding: 'utf8' });
 }
+
+test('native builds reject aliases of the program and checksum graph', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'z-alias-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const graph = join(dir, 'crc16.z');
+  const stream = join(dir, 'analyzer.z');
+  copyFileSync(join(import.meta.dirname, 'crc16.z'), graph);
+  copyFileSync(join(import.meta.dirname, 'analyzer.z'), stream);
+  const original = readFileSync(graph);
+  const hard = join(dir, 'hard');
+  const symbolic = join(dir, 'symbolic');
+  linkSync(graph, hard);
+  symlinkSync(graph, symbolic);
+  const upper = join(dir, 'CRC16.Z');
+  const aliases = existsSync(upper) ? [upper, hard, symbolic] : [hard, symbolic];
+  for (const input of [graph, stream]) {
+    for (const output of aliases) {
+      const result = z('build', input, '-o', output);
+      assert.equal(result.status, 2, output);
+      assert.match(result.stderr, /separate output file/);
+      assert.deepEqual(readFileSync(graph), original);
+      assert.deepEqual(readFileSync(output), original);
+    }
+  }
+});
 
 test('CRC graph handles empty input, sample request, check string and complete frame', () => {
   for (const [input, expected] of [

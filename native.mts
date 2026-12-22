@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -60,8 +60,11 @@ function emitNode(block: string, key: string, instruction: unknown[], types: Map
 
 export function build(sources: string[], output: string, program: Record<string, unknown>, types: Map<string, string>, driverSource?: string) {
   const target = join(realpathSync(dirname(resolve(output))), basename(output));
-  const overwritesSource = sources.some(source =>
-    target === realpathSync(source) || target === join(realpathSync(dirname(source)), basename(source)));
+  const existing = statSync(target, { bigint: true, throwIfNoEntry: false });
+  const overwritesSource = existing && sources.some(source => {
+    const input = statSync(source, { bigint: true });
+    return existing.dev === input.dev && existing.ino === input.ino;
+  });
   if (!output || output.endsWith('/') || overwritesSource) {
     throw Error('Expected a separate output file');
   }
