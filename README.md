@@ -41,9 +41,9 @@ The binary prints `0x0BC4` and runs on the host platform without Node.js or the 
 
 ## Analyze a Modbus RTU capture · Z v0.1 · 통신 로그 분석기
 
-[analyzer.z](analyzer.z) matches Modbus RTU read requests to responses and reports errors and latency. Tested on macOS ARM64 with Node.js 26 and clang 23. Linux verification is pending.
+[analyzer.z](analyzer.z) matches Modbus RTU read requests to responses and reports errors and latency. All 24 tests and both native examples passed with Node.js 26.13.1 on macOS ARM64 (clang 23) and [Ubuntu 24.04](https://github.com/bobaepapa/z/actions/runs/51044547134) (clang 18).
 
-[analyzer.z](analyzer.z)는 Modbus RTU 읽기 요청과 응답을 짝짓고 오류와 지연 시간을 집계한다. macOS ARM64에서 Node.js 26과 clang 23으로 검증했다. Linux 실행 검증은 남아 있다.
+[analyzer.z](analyzer.z)는 Modbus RTU 읽기 요청과 응답을 짝짓고 오류와 지연 시간을 집계한다. macOS ARM64(clang 23)와 [Ubuntu 24.04](https://github.com/bobaepapa/z/actions/runs/51044547134)(clang 18)에서 Node.js 26.13.1로 테스트 24개와 네이티브 예제 두 개를 실행해 모두 통과했다.
 
 ```sh
 ./z run analyzer.z examples/sample.log
