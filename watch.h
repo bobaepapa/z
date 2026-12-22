@@ -34,6 +34,26 @@ static bool word(char c) {
   return isalnum((unsigned char)c) || c == '_';
 }
 
+static bool take_separator(char **cursor) {
+  // ECMAScript \s in UTF-8, excluding the line terminators consumed by readline.
+  static const char *const spaces[] = {
+    "\u00a0", "\u1680", "\u2000", "\u2001", "\u2002", "\u2003", "\u2004",
+    "\u2005", "\u2006", "\u2007", "\u2008", "\u2009", "\u200a",
+    "\u202f", "\u205f", "\u3000", "\ufeff"
+  };
+  char *start = *cursor;
+  for (;;) {
+    *cursor += strspn(*cursor, " \t\v\f");
+    if ((unsigned char)**cursor < 0x80) break;
+    char *before = *cursor;
+    for (size_t i = 0; i < sizeof(spaces) / sizeof(spaces[0]); i++) {
+      if (take(cursor, spaces[i])) break;
+    }
+    if (*cursor == before) break;
+  }
+  return *cursor != start;
+}
+
 static bool parse(char *line, Event *event) {
   char *p = line;
   if (take(&p, "watch: dropped=")) {
@@ -61,11 +81,7 @@ static bool parse(char *line, Event *event) {
   bool tx = take(&p, " TX ");
   if (!tx && !take(&p, " RX ")) return true;
   if (!take(&p, "len=") || !number(&p, &event->length)) return true;
-  char *separator = p;
-  do {
-    p += strspn(p, " \t\v\f");
-  } while (take(&p, "\xc2\xa0"));
-  if (p == separator) return true;
+  if (!take_separator(&p)) return true;
   if (!tx && !event->length && !strcmp(p, "(무응답)")) {
     event->kind = SILENCE;
     return true;
@@ -144,13 +160,20 @@ int main(int argc, char **argv) {
     }
     char *start = line;
     while (start < line + size) {
-      char *end = start + strcspn(start, "\r\n");
-      bool crlf = *end == '\r' && end[1] == '\n';
+      char *end = start;
+      while (*end && *end != '\r' && *end != '\n') {
+        if ((unsigned char)*end == 0xe2 &&
+            (!strncmp(end, "\u2028", 3) || !strncmp(end, "\u2029", 3))) break;
+        end++;
+      }
+      size_t width = 1;
+      if (*end == '\r' && end[1] == '\n') width = 2;
+      if ((unsigned char)*end == 0xe2) width = 3;
       *end = 0;
       Event event = {.line = ++index};
       if (parse(start, &event)) process(event, lookup(event.channel));
       if (end == line + size) break;
-      start = end + (crlf ? 2 : 1);
+      start = end + width;
     }
   }
   bool failed = !feof(file);

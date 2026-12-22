@@ -32,12 +32,25 @@ function run(input) {
   return { report: JSON.parse(result.stdout), errors: result.stderr };
 }
 
-test('CR, LF and CRLF preserve records and diagnostic line numbers', () => {
+test('readline terminators preserve records and diagnostic line numbers', () => {
   const expected = run(sample);
-  for (const separator of ['\r', '\r\n']) {
+  for (const separator of ['\r', '\r\n', '\u2028', '\u2029']) {
     assert.deepEqual(run(sample.trimEnd().replaceAll('\n', separator)), expected);
   }
   assert.deepEqual(run(sample.replace('\n', '\r\n').replace('POLL ESP_OK\n', 'POLL ESP_OK\r')), expected);
+});
+
+test('every JavaScript whitespace separator within a line preserves valid RX frames', () => {
+  const separators = [];
+  for (let code = 0; code <= 0xffff; code++) {
+    const ch = String.fromCharCode(code);
+    if (/\s/.test(ch) && !/[\r\n\u2028\u2029]/.test(ch)) separators.push(ch);
+  }
+  const capture = separators.flatMap(ch => [tx, rx.replace('len=9 ', 'len=9' + ch)]);
+  const { report } = run(capture.join('\n'));
+  assert.equal(report.responses, separators.length);
+  assert.equal(report.malformed, 0);
+  assert.equal(report.averageMs, 30);
 });
 
 test('an empty RX payload after a separator leaves the request pending', () => {
