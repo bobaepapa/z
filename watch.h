@@ -1,0 +1,149 @@
+#define _POSIX_C_SOURCE 200809L
+#include <ctype.h>
+#include <inttypes.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern uint32_t z_run(const uint8_t *data, uint64_t length);
+
+enum Kind { GAP, POLL, BROKEN, SILENCE, TX, RX };
+typedef struct {
+  enum Kind kind;
+  uint64_t time, slot, length, lost, line;
+  char *channel;
+  uint8_t bytes[256];
+  bool invalid, crcOk;
+} Event;
+
+static bool take(char **cursor, const char *token) {
+  size_t n = strlen(token);
+  if (strncmp(*cursor, token, n)) return false;
+  *cursor += n;
+  return true;
+}
+
+static bool number(char **cursor, uint64_t *value) {
+  if (!isdigit((unsigned char)**cursor)) return false;
+  *value = strtoull(*cursor, cursor, 10);
+  return true;
+}
+
+static bool word(char c) {
+  return isalnum((unsigned char)c) || c == '_';
+}
+
+static bool parse(char *line, Event *event) {
+  char *p = line;
+  if (take(&p, "watch: dropped=")) {
+    event->kind = GAP;
+    return number(&p, &event->lost) && !word(*p);
+  }
+  if (!take(&p, "watch ")) return false;
+  event->kind = BROKEN;
+  bool timed = number(&p, &event->time);
+  if (timed && !take(&p, "ms ")) return true;
+  if (!take(&p, "CH")) return true;
+  char *channel = p;
+  while (isdigit((unsigned char)*p)) p++;
+  if (p == channel || word(*p)) return true;
+  bool slash = *p == '/';
+  *p = 0;
+  event->channel = channel;
+  if (!slash) return true;
+  p++;
+  if (!take(&p, "slot") || !number(&p, &event->slot)) return true;
+  if (!timed) {
+    if (take(&p, " POLL ")) event->kind = POLL;
+    return true;
+  }
+  bool tx = take(&p, " TX ");
+  if (!tx && !take(&p, " RX ")) return true;
+  if (!take(&p, "len=") || !number(&p, &event->length) || !isspace((unsigned char)*p)) return true;
+  while (isspace((unsigned char)*p)) p++;
+  if (!*p) return true;
+  if (!tx && !event->length && !strcmp(p, "(무응답)")) {
+    event->kind = SILENCE;
+    return true;
+  }
+  event->kind = tx ? TX : RX;
+  event->invalid = true;
+  if (event->length < 4 || event->length > 256) return true;
+  for (size_t i = 0; i < event->length; i++) {
+    if (i && !take(&p, " ")) return true;
+    if (!isxdigit((unsigned char)p[0]) || !isxdigit((unsigned char)p[1])) return true;
+    char pair[] = {p[0], p[1], 0};
+    event->bytes[i] = (uint8_t)strtoul(pair, NULL, 16);
+    p += 2;
+  }
+  if (*p) return true;
+  event->invalid = false;
+  event->crcOk = z_run(event->bytes, event->length) == 0;
+  return true;
+}
+
+typedef struct Channel {
+  struct Channel *next;
+  char *name;
+  State state;
+} Channel;
+
+static Channel *channels;
+
+static State *lookup(const char *name) {
+  static State empty;
+  if (!name) return &empty;
+  for (Channel *c = channels; c; c = c->next) {
+    if (!strcmp(name, c->name)) return &c->state;
+  }
+  Channel *c = calloc(1, sizeof(*c));
+  if (!c || !(c->name = strdup(name))) exit(2);
+  c->next = channels;
+  channels = c;
+  return &c->state;
+}
+
+static void reset(const char *name) {
+  if (name) {
+    *lookup(name) = (State){0};
+    return;
+  }
+  while (channels) {
+    Channel *next = channels->next;
+    free(channels->name);
+    free(channels);
+    channels = next;
+  }
+}
+
+static void process(Event e, State *state);
+static void report(void);
+
+int main(int argc, char **argv) {
+  if (argc != 2) {
+    fputs("Expected a watch log path\n", stderr);
+    return 2;
+  }
+  FILE *file = fopen(argv[1], "r");
+  if (!file) {
+    perror(argv[1]);
+    return 2;
+  }
+  char *line = NULL;
+  size_t capacity = 0;
+  uint64_t index = 0;
+  while (getline(&line, &capacity, file) >= 0) {
+    line[strcspn(line, "\r\n")] = 0;
+    Event event = {.line = ++index};
+    if (parse(line, &event)) process(event, lookup(event.channel));
+  }
+  bool failed = !feof(file);
+  if (failed) perror(argv[1]);
+  free(line);
+  fclose(file);
+  reset(NULL);
+  if (failed) return 2;
+  report();
+  return 0;
+}

@@ -1,0 +1,40 @@
+{
+  "stream": "watch",
+  "checksum": "crc16.z",
+  "state": ["pending", "sent", "slot", "unit", "fn", "expected"],
+  "totals": ["requests", "responses", "exceptions", "timeouts", "crcErrors", "malformed", "unmatched", "dropped", "unsupported", "total", "maximum"],
+  "nodes": {
+    "paired": ["and", ["eq", "state.pending", 1], ["eq", "slot", "state.slot"], ["ge", "time", "state.sent"]],
+    "count": ["add", ["mul", "b4", 256], "b5"],
+    "supported": ["or", ["eq", "b1", 3], ["eq", "b1", 4]],
+    "validRequest": ["and", ["eq", "length", 8], ["ge", "count", 1], ["ge", 125, "count"]],
+    "matches": ["and", "paired", ["eq", "b0", "state.unit"], ["eq", ["band", "b1", 127], "state.fn"]],
+    "exception": ["ge", "b1", 128],
+    "validResponse": ["and", ["eq", "b2", "state.expected"], ["eq", "length", ["add", "state.expected", 5]]],
+    "elapsed": ["sub", "time", "state.sent"]
+  },
+  "rules": [
+    ["gap", true, {"dropped": ["add", "dropped", "lost"]}, "reset"],
+    ["poll", true, {"state.pending": 0}],
+    ["broken", true, {"malformed": ["add", "malformed", 1]}, "reset"],
+    ["silence", "paired", {"timeouts": ["add", "timeouts", 1], "state.pending": 0}],
+    ["silence", true, {"unmatched": ["add", "unmatched", 1]}],
+    ["tx", true, {"state.pending": 0}, "continue"],
+    ["frame", "invalid", {"malformed": ["add", "malformed", 1]}],
+    ["frame", ["not", "crcOk"], {"crcErrors": ["add", "crcErrors", 1]}, "diagnose"],
+    ["tx", ["not", "supported"], {"unsupported": ["add", "unsupported", 1]}],
+    ["tx", ["not", "validRequest"], {"malformed": ["add", "malformed", 1]}],
+    ["tx", true, {"requests": ["add", "requests", 1], "state.pending": 1, "state.sent": "time", "state.slot": "slot", "state.unit": "b0", "state.fn": "b1", "state.expected": ["mul", "count", 2]}],
+    ["rx", ["not", "matches"], {"unmatched": ["add", "unmatched", 1]}],
+    ["rx", ["and", "exception", ["eq", "length", 5]], {"exceptions": ["add", "exceptions", 1], "state.pending": 0}],
+    ["rx", ["or", "exception", ["not", "validResponse"]], {"malformed": ["add", "malformed", 1]}],
+    ["rx", true, {"responses": ["add", "responses", 1], "state.pending": 0, "total": ["add", "total", "elapsed"], "maximum": ["max", "maximum", "elapsed"]}]
+  ],
+  "report": {
+    "requests": "requests", "responses": "responses", "exceptions": "exceptions", "timeouts": "timeouts",
+    "crcErrors": "crcErrors", "malformed": "malformed", "unmatched": "unmatched", "dropped": "dropped", "unsupported": "unsupported",
+    "unresolved": ["sub", "requests", ["add", "responses", ["add", "exceptions", "timeouts"]]],
+    "averageMs": ["ratio", "total", "responses"],
+    "maxMs": ["when", "responses", "maximum"]
+  }
+}

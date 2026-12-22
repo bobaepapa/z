@@ -58,9 +58,11 @@ function emitNode(block: string, key: string, instruction: unknown[], types: Map
   return lines.join('\n') + '\n}';
 }
 
-export function build(source: string, output: string, program: Record<string, unknown>, types: Map<string, string>) {
+export function build(sources: string[], output: string, program: Record<string, unknown>, types: Map<string, string>, driverSource?: string) {
   const target = join(realpathSync(dirname(resolve(output))), basename(output));
-  if (!output || output.endsWith('/') || target === realpathSync(source) || resolve(output) === resolve(source)) {
+  const overwritesSource = sources.some(source =>
+    target === realpathSync(source) || target === join(realpathSync(dirname(source)), basename(source)));
+  if (!output || output.endsWith('/') || overwritesSource) {
     throw Error('Expected a separate output file');
   }
   const functions = [];
@@ -78,13 +80,15 @@ export function build(source: string, output: string, program: Record<string, un
   try {
     const ir = join(dir, 'program.ll');
     const binary = join(dir, 'program');
-    const driver = fileURLToPath(new URL('./native.c', import.meta.url));
+    const root = dirname(fileURLToPath(import.meta.url));
+    const driver = driverSource ? join(dir, 'driver.c') : join(root, 'native.c');
+    if (driverSource) writeFileSync(driver, driverSource);
     const host = spawnSync('clang', ['-S', '-emit-llvm', '-x', 'c', '/dev/null', '-o', '-'], { encoding: 'utf8' });
     if (host.error) throw host.error;
     if (host.status !== 0) throw Error(host.stderr);
     const header = host.stdout.split('\n').filter(line => line.startsWith('target '));
     writeFileSync(ir, header.join('\n') + '\n\n' + functions.join('\n\n') + '\n');
-    const result = spawnSync('clang', ['-O2', '-Wall', '-Wextra', ir, driver, '-o', binary], { encoding: 'utf8' });
+    const result = spawnSync('clang', ['-O2', '-Wall', '-Wextra', '-I', root, ir, driver, '-o', binary], { encoding: 'utf8' });
     if (result.error) throw result.error;
     if (result.status !== 0) throw Error(result.stderr || 'clang failed');
     if (result.stderr) process.stderr.write(result.stderr);

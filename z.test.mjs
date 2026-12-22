@@ -99,3 +99,27 @@ test('native output matches the interpreter and runs without Node or the graph',
   assert.equal(z('build', graph, '-o', graph).status, 2);
   assert.equal(z('check', graph).status, 0);
 });
+
+test('watch graph edits validate types, preserve dependencies and change the report', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'z-stream-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const graph = join(dir, 'analyzer.z');
+  const checksum = join(dir, 'crc16.z');
+  for (const name of ['analyzer.z', 'crc16.z']) {
+    copyFileSync(join(import.meta.dirname, name), join(dir, name));
+  }
+  const original = readFileSync(graph, 'utf8');
+  assert.equal(z('check', graph).status, 0);
+  assert.equal(JSON.parse(z('get', graph, 'nodes.paired').stdout).type, 'bool');
+  assert.equal(z('set', graph, 'nodes.paired', '1').status, 2);
+  assert.equal(z('set', graph, 'nodes.paired', '"matches"').status, 2);
+  assert.equal(readFileSync(graph, 'utf8'), original);
+  assert.equal(z('build', graph, '-o', checksum).status, 2);
+  assert.equal(z('set', graph, 'nodes.supported', '["eq","b1",3]').status, 0);
+  const result = z('run', graph, 'examples/sample.log');
+  assert.equal(result.status, 0, result.stderr);
+  const report = JSON.parse(result.stdout);
+  assert.equal(report.unsupported, 2);
+  assert.equal(report.responses, 1);
+  assert.equal(report.averageMs, 30);
+});

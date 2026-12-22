@@ -1,6 +1,10 @@
 import {
-  closeSync, openSync, readFileSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync,
+  closeSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { streamDriver } from './stream.mts';
 
 type Kind = 'bytes' | 'u16' | 'bool';
 type Block = Record<string, unknown>;
@@ -146,16 +150,46 @@ function compile(program: Block) {
   return { main, types };
 }
 
+function prepare(path: string, program: Block) {
+  if (!Object.hasOwn(program, 'stream')) return { program, ...compile(program) };
+  const { checksum } = program;
+  if (typeof checksum !== 'string' || !/^[\w-]+\.z$/.test(checksum)) throw Error('Expected sibling checksum graph');
+  const source = join(dirname(realpathSync(path)), checksum);
+  const graph = readProgram(source);
+  return { program: graph, ...compile(graph), ...streamDriver(program), source };
+}
+
 async function cli(args: string[]) {
   const arity = new Map([['check', 2], ['run', 3], ['get', 3], ['set', 4], ['analyze', 3], ['build', 4]]);
   const [command, path, arg, replacement] = args;
   if (!path || args.length !== arity.get(command) || (command === 'build' && arg !== '-o')) {
     throw Error('Usage: z build file -o output | run file hex | analyze file log | check file | get file block.node | set file block.node instruction');
   }
-  if (command === 'build') {
+  if (command === 'build' || command === 'run') {
+    const plan = prepare(path, readProgram(path));
+    if (command === 'run' && !('driver' in plan)) {
+      if (!/^(?:[0-9a-f]{2})*$/i.test(arg)) throw Error('Expected hexadecimal byte pairs');
+      const result = plan.main.evaluate({ input: Buffer.from(arg, 'hex') });
+      console.log('0x' + Number(result).toString(16).toUpperCase().padStart(4, '0'));
+      return;
+    }
     const { build } = await import('./native.mts');
-    const program = readProgram(path);
-    build(path, replacement, program, compile(program).types);
+    const driver = 'driver' in plan ? plan.driver : undefined;
+    if (command === 'build') {
+      const sources = 'source' in plan ? [path, plan.source] : [path];
+      build(sources, replacement, plan.program, plan.types, driver);
+      return;
+    }
+    const dir = mkdtempSync(join(tmpdir(), 'z-run-'));
+    try {
+      const binary = join(dir, 'stream');
+      build([path], binary, plan.program, plan.types, driver);
+      const result = spawnSync(binary, [arg], { stdio: 'inherit' });
+      if (result.error) throw result.error;
+      process.exitCode = result.status ?? 2;
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
     return;
   }
   if (command === 'analyze') {
@@ -193,23 +227,22 @@ function execute(command: string, path: string, arg: string, replacement = '', f
   const program = readProgram(path);
   if (command === 'get' || command === 'set') {
     const [name, key] = arg.split('.');
+    if (Object.hasOwn(program, 'stream') && name !== 'nodes') fail(arg, 'unknown node');
     const nodes = program[name];
     if (arg !== name + '.' + key || !object(nodes) || !Object.hasOwn(nodes, key)) fail(arg, 'unknown node');
     if (command === 'get') {
-      const { types } = compile(program);
-      console.log(JSON.stringify({ id: arg, type: types.get(arg), instruction: nodes[key] }));
+      const plan = prepare(path, program);
+      const type = 'nodeTypes' in plan ? plan.nodeTypes.get(key) : plan.types.get(arg);
+      if (!type) fail(arg, 'unknown node');
+      console.log(JSON.stringify({ id: arg, type, instruction: nodes[key] }));
       return;
     }
     nodes[key] = JSON.parse(replacement);
-    compile(program);
+    prepare(path, program);
     writeFileSync(fd!, JSON.stringify(program, null, 2) + '\n');
     return;
   }
-  const { main } = compile(program);
-  if (command === 'check') return;
-  if (!/^(?:[0-9a-f]{2})*$/i.test(arg)) throw Error('Expected hexadecimal byte pairs');
-  const result = main.evaluate({ input: Buffer.from(arg, 'hex') });
-  console.log('0x' + Number(result).toString(16).toUpperCase().padStart(4, '0'));
+  prepare(path, program);
 }
 
 try {

@@ -3,11 +3,19 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test, { after } from 'node:test';
+import test, { after, before } from 'node:test';
 
 const sample = readFileSync(new URL('examples/sample.log', import.meta.url), 'utf8');
 const [tx, foreign, rx, poll] = sample.split('\n');
 const directory = mkdtempSync(join(tmpdir(), 'z-log-'));
+const binary = join(directory, 'analyzer');
+before(() => {
+  const build = spawnSync('./z', ['build', 'analyzer.z', '-o', binary], {
+    cwd: import.meta.dirname, encoding: 'utf8',
+  });
+  assert.equal(build.status, 0, build.stderr);
+  assert.equal(build.stderr, '');
+});
 after(() => rmSync(directory, { recursive: true }));
 
 function run(input) {
@@ -17,8 +25,33 @@ function run(input) {
     encoding: 'utf8', cwd: import.meta.dirname,
   });
   assert.equal(result.status, 0, result.stderr);
+  const native = spawnSync(binary, [path], { cwd: directory, encoding: 'utf8', env: { PATH: '' } });
+  assert.equal(native.status, 0, native.stderr);
+  assert.equal(native.stderr, result.stderr);
+  assert.deepEqual(JSON.parse(native.stdout), JSON.parse(result.stdout));
   return { report: JSON.parse(result.stdout), errors: result.stderr };
 }
+
+test('invalid payloads, unsupported functions and unmatched frames', () => {
+  const { report } = run([
+    'console ready', tx, rx.replace('len=9', 'len=8'), rx.replace('04 00', '04 GG'),
+    rx.replace('130ms', '90ms'), rx, tx.replace('03 00 00 00 02 C4 0B', '06 00 01 00 03 98 0B'),
+    'watch 999ms CH1/slot1 TX len=260 01 03 ... (+258)',
+  ].join('\n'));
+  assert.equal(report.responses, 1);
+  assert.equal(report.malformed, 3);
+  assert.equal(report.unmatched, 1);
+  assert.equal(report.unsupported, 1);
+});
+
+test('stream runner checks the graph and reports missing files', () => {
+  const result = spawnSync('./z', ['run', 'analyzer.z', 'examples/sample.log'], {
+    cwd: import.meta.dirname, encoding: 'utf8',
+  });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(JSON.parse(result.stdout), run(sample).report);
+  assert.equal(spawnSync(binary, [join(directory, 'missing')]).status, 2);
+});
 
 test('synthetic capture separates lost records, corrupt frames and silence', () => {
   const { report, errors } = run(sample);
