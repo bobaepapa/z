@@ -1,18 +1,20 @@
 import {
-  closeSync, mkdtempSync, openSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
+  closeSync, mkdtempSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { text } from 'node:stream/consumers';
-import { references } from './context.mts';
+import { context, type Linked, type Part } from './context.mts';
 import { applyChanges, findPart, object, setPart } from './edit.mts';
+import { commands, graphValues, help, instructions } from './help.mts';
 import { streamDriver } from './stream.mts';
 
 type Kind = 'bytes' | 'u16' | 'bool';
 type Block = Record<string, unknown>;
 type Value = number | boolean | Buffer;
 type Frame = { input?: Buffer; acc?: number; byte?: number; values: Map<string, Value> };
+type Types = { types: Map<string, Kind>; nodeTypes?: Map<string, string> };
 type Expression = { type: Kind; evaluate: (frame: Frame) => Value };
 
 function fail(id: string, reason: string): never {
@@ -31,11 +33,8 @@ function compile(program: Block) {
     blocks.set(name, mode);
     const expressions = new Map<string, Expression>();
     const visiting = new Set<string>();
-    if (mode === 'main') {
-      expressions.set('input', { type: 'bytes', evaluate: frame => frame.input! });
-    } else {
-      expressions.set('acc', { type: 'u16', evaluate: frame => frame.acc! });
-      if (mode === 'fold') expressions.set('byte', { type: 'u16', evaluate: frame => frame.byte! });
+    for (const [key, { type, blocks: modes }] of graphValues) {
+      if (modes.includes(mode)) expressions.set(key, { type, evaluate: frame => frame[key as 'input' | 'acc' | 'byte']! });
     }
     for (const key of Object.keys(nodes)) {
       if (!/^[a-zA-Z_]\w*$/.test(key) || expressions.has(key)) fail(name + '.' + key, 'invalid node ID');
@@ -70,7 +69,7 @@ function compile(program: Block) {
       }
       let type: Kind = 'u16';
       let evaluate: Expression['evaluate'];
-      switch (op) {
+      switch (instructions.has(op) ? op : undefined) {
         case 'u16': {
           arity(1);
           const value = integer(a, 65535);
@@ -172,10 +171,15 @@ function prepare(path: string, program: Block) {
 async function cli(args: string[]) {
   const arity = new Map([
     ['check', [2]], ['run', [3]], ['get', [2, 3]], ['context', [3]], ['set', [4]], ['edit', [3]], ['analyze', [3]], ['build', [4]],
+    ['help', [1, 2]],
   ]);
   const [command, path, arg, replacement] = args;
-  if (!path || !arity.get(command)?.includes(args.length) || (command === 'build' && arg !== '-o')) {
-    throw Error('Usage: zera build file -o output | run file hex | analyze file log | check file | get file [id] | context file id | set file id value | edit file changes|-');
+  if ((!path && command !== 'help') || !arity.get(command)?.includes(args.length) || (command === 'build' && arg !== '-o')) {
+    throw Error('Usage: zera ' + [...commands.values()].map(({ form }) => form).join(' | '));
+  }
+  if (command === 'help') {
+    console.log(JSON.stringify(help(path)));
+    return;
   }
   if (command === 'build' || command === 'run') {
     const plan = prepare(path, readProgram(path));
@@ -224,7 +228,7 @@ async function cli(args: string[]) {
   }
   const program = readProgram(path);
   if (command === 'get') console.log(JSON.stringify(describe(path, program, arg)));
-  else if (command === 'context') console.log(JSON.stringify(context(path, program, arg)));
+  else if (command === 'context') console.log(JSON.stringify(explain(path, program, arg)));
   else prepare(path, program);
 }
 
@@ -286,20 +290,54 @@ function describe(path: string, program: Block, id?: string) {
   return describePart(program, prepare(path, program), id, part);
 }
 
-function context(path: string, program: Block, id: string) {
+function explain(path: string, program: Block, id: string) {
   const part = findPart(program, id);
   const plan = prepare(path, program);
-  const { uses, usedBy } = references(program, id);
-  return {
-    ...describePart(program, plan, id, part),
-    uses: uses.map(used => describePart(program, plan, used)),
-    usedBy,
-  };
+  const { files, unread } = 'source' in plan
+    ? { files: [{ file: String(program.checksum), program: plan.program }], unread: [] } : streamsUsing(path);
+  function describe(target: string, linked?: Linked): Part {
+    if (linked) return describePart(linked.program, { types: plan.types }, target);
+    return describePart(program, plan, target, target === id ? part : undefined);
+  }
+  return { ...context(program, id, describe, files), ...(unread.length ? { unread } : {}) };
 }
 
-function describePart(program: Block, plan: ReturnType<typeof prepare>, id: string, part = findPart(program, id)) {
+function streamsUsing(path: string) {
+  // Only the native realpath gives one spelling to names that differ in case on a case-insensitive file system.
+  const target = realpathSync.native(path);
+  const base = realpathSync.native(dirname(path));
+  const files: Linked[] = [];
+  const unread: string[] = [];
+  const seen = new Set<string>();
+  for (const dir of new Set([base, dirname(target)])) {
+    let names: string[];
+    try {
+      names = readdirSync(dir).filter(name => name.endsWith('.zr')).sort();
+    } catch {
+      unread.push(relative(base, dir) || '.');
+      continue;
+    }
+    for (const name of names) {
+      const source = join(dir, name);
+      const file = relative(base, source);
+      try {
+        const real = realpathSync.native(source);
+        if (seen.has(real)) continue;
+        seen.add(real);
+        const program = readProgram(source);
+        const plan = prepare(source, program);
+        if ('source' in plan && realpathSync.native(plan.source) === target) files.push({ file, program });
+      } catch {
+        unread.push(file);
+      }
+    }
+  }
+  return { files, unread };
+}
+
+function describePart(program: Block, plan: Types, id: string, part = findPart(program, id)): Part {
   if (part.list) return { id };
-  const type = !('nodeTypes' in plan) ? plan.types.get(id)
+  const type = !plan.nodeTypes ? plan.types.get(id)
     : id.startsWith('nodes.') ? plan.nodeTypes.get(id.slice('nodes.'.length)) : undefined;
   return type ? { id, type, instruction: part.value } : { id, value: part.value };
 }

@@ -168,19 +168,19 @@ With these entries added to the analyzer, the [sample log](../examples/sample.lo
 
 ### Context · 맥락 조회
 
-`context file id` answers the two questions an agent has before an edit: what does this part depend on, and what will a change affect?
+`context file id` answers the questions an agent has before an edit: what does this part depend on, when does it run, what do its built-in names mean, and what will a change affect?
 
-`context file id`는 수정하기 전에 알아야 할 두 가지, 즉 이 부분이 무엇에 의존하는지와 바꾸면 어디에 영향이 가는지를 한 번에 보여 준다.
+`context file id`는 수정하기 전에 알아야 할 것, 즉 이 부분이 무엇에 의존하는지, 언제 실행되는지, 기본 제공 이름이 무슨 뜻인지, 바꾸면 어디에 영향이 가는지를 한 번에 보여 준다.
 
 ```console
 $ ./zera context crc16.zr step.feedback
-{"id":"step.feedback","type":"u16","instruction":["xor","shifted","poly"],"uses":[{"id":"step.shifted","type":"u16","instruction":["shr","acc",1]},{"id":"step.poly","type":"u16","instruction":["u16",40961]}],"usedBy":["step.result"]}
+{"id":"step.feedback","type":"u16","instruction":["xor","shifted","poly"],"uses":[{"id":"step.shifted","type":"u16","instruction":["shr","acc",1]},{"id":"step.poly","type":"u16","instruction":["u16",40961]}],"usedBy":["step.result"],"affects":["main.result","analyzer.zr:rules.crc.when"],"terms":{"shr":"shift right by a constant 0 to 15 bits, filling with 0","acc":"value carried between iterations; readable only in the body of fold or repeat"}}
 ```
 
 - The part itself is printed as `get` prints it.<br>
   해당 부분은 `get`과 같은 형식으로 출력한다.
-- `uses` holds the definition of each part it refers to directly. Built-in names such as `acc`, `b0` and `slot` have no definition and are left out.<br>
-  `uses`에는 직접 참조하는 부분의 정의를 담는다. `acc`, `b0`, `slot` 같은 기본 제공 이름은 정의가 없으므로 넣지 않는다.
+- `uses` holds the definition of each part it refers to directly. Built-in names such as `acc`, `b0` and `slot` have no definition and are explained in `terms` instead. `crcOk` is the exception. The `checksum` graph decides its value, so `uses` lists `checksum`.<br>
+  `uses`에는 직접 참조하는 부분의 정의를 담는다. `acc`, `b0`, `slot` 같은 기본 제공 이름은 정의가 없으므로 `terms`에서 설명한다. `crcOk`만 예외다. `checksum` 그래프가 값을 정하므로 `uses`에 `checksum`을 넣는다.
 - `usedBy` holds only IDs, which keeps the output small when many parts refer to one. An assignment counts as a use, so `state.pending` lists `rules.request.set.state.pending`.<br>
   `usedBy`에는 ID만 담아, 참조하는 곳이 많아도 출력이 커지지 않게 한다. 값을 쓰는 곳도 포함하므로 `state.pending`을 조회하면 `rules.request.set.state.pending`이 나온다.
 - A `fold` or `repeat` uses the `result` node of its body block, so `main.result` lists `update.result`. A rule that updates a table and a `rows` report field both use that table.<br>
@@ -190,39 +190,9 @@ $ ./zera context crc16.zr step.feedback
 - For a rule, block, table or section, references inside it are left out. Only links across its boundary are listed.<br>
   규칙, 블록, 표, 섹션을 조회하면 내부에서 서로 참조하는 것은 빼고 바깥과 이어진 참조만 보여 준다.
 
-**Rules for later work · 이후 작업에 적용할 규칙**
+The fields below appear only when they have content.
 
-- Every part a new feature adds has an ID that `get` and `edit` accept.<br>
-  새 기능이 추가하는 모든 부분은 `get`과 `edit`에서 쓸 수 있는 ID를 가진다.
-- Every reference a new feature adds appears in `uses` and `usedBy`, with a test.<br>
-  새 기능이 추가하는 모든 참조는 `uses`와 `usedBy`에 나와야 하며 테스트로 확인한다.
-- When a change needs information that `context` does not show, improve the query before asking agents to read the whole file.<br>
-  수정에 필요한 정보가 `context`에 나오지 않으면, 에이전트가 파일 전체를 읽게 하기 전에 조회 기능을 먼저 개선한다.
-
-**Not covered yet · 아직 정하지 않은 것**
-
-- Rule order. An earlier rule can stop an event before a later one runs, and `context` does not show this. Use `get file rules`.<br>
-  규칙 순서. 앞 규칙이 이벤트 처리를 끝내면 뒤 규칙은 실행되지 않지만 `context`에는 나오지 않는다. `get file rules`로 확인한다.
-- The meaning of built-in names, event kinds and operators, such as `lost`, `silence` and `band`. No command explains them, and some are defined only in the compiler and runtime source.<br>
-  `lost`, `silence`, `band` 같은 기본 제공 이름, 이벤트 종류, 연산자의 뜻. 설명해 주는 명령이 없고, 일부는 컴파일러와 런타임 소스를 읽어야 알 수 있다.
-- Indirect references. `uses` stops at direct ones, so finding what sets a value that a node reads takes another query.<br>
-  간접 참조. `uses`는 직접 참조하는 것만 보여 주므로, 노드가 읽는 값을 어디에서 바꾸는지 알려면 한 번 더 조회해야 한다.
-- References across files, such as `crcOk` to the `checksum` graph.<br>
-  `crcOk`와 `checksum` 그래프처럼 파일 사이의 참조.
-
-The [draft below](#context-draft--맥락-조회-초안) covers all four.
-
-네 가지 모두 [아래 초안](#context-draft--맥락-조회-초안)에서 다룬다.
-
-#### Context draft · 맥락 조회 초안
-
-**This is a draft. None of it is implemented yet.** It is the work of stage 2 in the [roadmap](../README.md#roadmap) and covers the four gaps listed above.
-
-**이 절은 초안이며 아직 구현되지 않았다.** [로드맵](../README.md#roadmap) 2단계에서 할 일이고, 위에 적은 네 가지 빠진 정보를 다룬다.
-
-`uses` and `usedBy` keep their meaning. The fields below are added to the output, and a new field that would be empty is left out.
-
-`uses`와 `usedBy`의 뜻은 바뀌지 않는다. 출력에 아래 필드를 더하며, 새 필드에 담을 내용이 없으면 그 필드는 출력하지 않는다.
+아래 필드는 담을 내용이 있을 때만 출력한다.
 
 | Field / 필드 | Content / 내용 |
 |---|---|
@@ -230,14 +200,15 @@ The [draft below](#context-draft--맥락-조회-초안) covers all four.
 | `after` | IDs of the rules that check the same event later<br>같은 이벤트를 나중에 검사하는 규칙의 ID |
 | `indirect` | Definitions reached by following the nodes in `uses` and the conditions in `before`, except those already in `uses`. Following stops at state, totals and tables<br>`uses`의 노드와 `before`의 조건을 따라가면 나오는 정의 중 `uses`에 없는 것. state, totals, 표에서 멈춘다 |
 | `setBy` | Added to each state value that the part or a followed node reads: IDs of the rule parts that change it, including the `then` of a `reset` rule. The queried rule itself is left out, and a value that is only written gets no `setBy`<br>조회한 부분이나 따라간 노드가 읽는 state 값에 붙인다. 규칙 안에서 그 값을 바꾸는 부분의 ID이며 `reset` 규칙의 `then`도 포함한다. 조회한 규칙 자신은 빼고, 쓰기만 하는 값에는 붙이지 않는다 |
-| `affects` | IDs in rules and report fields reached by following the nodes in `usedBy`, except those already in `usedBy`. Following stops at state<br>`usedBy`의 노드를 따라가면 닿는 규칙과 보고서 필드의 ID 중 `usedBy`에 없는 것. state에서 멈춘다 |
+| `affects` | IDs in rules and report fields reached from `usedBy`, except those already in `usedBy`. Following goes through nodes, and through a total or table value to whatever reads it. The names passed on the way are not listed. Following stops at state, and at a rule's `when` or a table update's `key`, which are listed<br>`usedBy`에서 이어서 따라가면 닿는 규칙과 보고서 필드의 ID 중 `usedBy`에 없는 것. 노드를 지나고, total이나 표의 값을 바꾸는 식에 닿으면 그 값을 읽는 곳까지 따라간다. 지나온 노드, total, 표는 적지 않는다. state에서 멈추며, 규칙의 `when`이나 표를 갱신하는 `key`에 닿으면 그 ID를 적고 멈춘다 |
 | `terms` | One line for each built-in name, event kind and action in the output, and for operators whose name does not make the meaning clear. Obvious ones such as `add` are left out<br>출력에 나온 기본 제공 이름, 이벤트 종류, 동작과 이름만으로 뜻을 알기 어려운 연산자를 한 줄씩 설명한다. `add`처럼 분명한 것은 뺀다 |
+| `unread` | For a graph program: `.zr` files that could not be read or did not pass the check, and directories that could not be listed, with `.` for the directory of the queried file. References from them may be missing<br>그래프 프로그램을 조회할 때, 읽지 못했거나 검사를 통과하지 못한 `.zr` 파일과 목록을 읽지 못한 디렉터리. 조회한 파일의 디렉터리는 `.`으로 적는다. 여기에서 참조하는 부분은 결과에서 빠졌을 수 있다 |
 
 **Examples · 예시**
 
-These are the expected results for [analyzer.zr](../analyzer.zr), with line breaks added for reading. For `rules.request`, `before` shows that a request is counted only after five earlier rules let it through.
+These are the results for [analyzer.zr](../analyzer.zr), with line breaks added for reading. For `rules.request`, `before` shows that a request is counted only after five earlier rules let it through.
 
-[analyzer.zr](../analyzer.zr)에서 예상되는 결과이며, 읽기 쉽게 줄을 나눴다. `rules.request`의 `before`를 보면 앞의 규칙 다섯 개를 지나온 요청만 집계된다는 것을 알 수 있다.
+[analyzer.zr](../analyzer.zr)을 조회한 결과이며, 읽기 쉽게 줄을 나눴다. `rules.request`의 `before`를 보면 앞의 규칙 다섯 개를 지나온 요청만 집계된다는 것을 알 수 있다.
 
 ```json
 {
@@ -297,6 +268,10 @@ These are the expected results for [analyzer.zr](../analyzer.zr), with line brea
 }
 ```
 
+A change can also reach the report through a total. For `nodes.elapsed`, `affects` lists `report.averageMs` and `report.maxMs`, because `rules.response` uses it to update `total` and `maximum`.
+
+수정의 영향은 total을 거쳐 보고서까지 갈 수 있다. `nodes.elapsed`는 `rules.response`에서 `total`과 `maximum`을 계산하는 데 쓰이므로 `affects`에 `report.averageMs`와 `report.maxMs`가 나온다.
+
 `nodes.validResponse` reads `state.expected`, so `setBy` lists what changes it:
 
 `nodes.validResponse`는 `state.expected`를 읽으므로 이 값을 바꾸는 곳이 `setBy`에 나온다.
@@ -319,9 +294,9 @@ These are the expected results for [analyzer.zr](../analyzer.zr), with line brea
 
 **Vocabulary · 용어**
 
-The names already work as described here. What is new is that `terms` and `help` will explain them.
+`terms` and `help` print the English text below without the backticks. The source of the text is [help.mts](../help.mts).
 
-이름의 뜻은 지금 동작하는 그대로다. 이 설명을 `terms`와 `help`로 보여 주는 것이 새로 할 일이다.
+`terms`와 `help`는 아래 영문 설명에서 backtick을 빼고 보여 준다. 설명의 원본은 [help.mts](../help.mts)에 있다.
 
 These tables cover stream programs only. Names in graph programs, such as `acc`, `byte` and `fold`, are described under [Graph execution](#graph-execution--첫-실행-모델). `help` covers both.
 
@@ -369,11 +344,14 @@ These tables cover stream programs only. Names in graph programs, such as `acc`,
   다른 파일의 부분은 `crc16.zr:main.result`처럼 `파일:ID`로 표시한다.
 - A part that reads `crcOk` uses `checksum`, and `checksum` uses `main.result` of its graph.<br>
   `crcOk`를 읽는 부분은 `checksum`을 사용하는 것으로 보고, `checksum`은 그 그래프의 `main.result`를 사용하는 것으로 본다.
-- For the other direction, `context` looks in the same directory for `.zr` files whose `checksum` is this file. The output names any file it could not read.<br>
-  반대 방향은 같은 디렉터리의 `.zr` 파일 중 `checksum`이 이 파일인 것을 찾는다. 읽지 못한 파일이 있으면 출력에 그 이름을 적는다.
-- Edits work as they do now: name the file, then use an ID inside it.<br>
-  수정은 지금처럼 파일을 지정하고 그 파일 안의 ID로 한다.
-
+- For the other direction, `context` looks in the same directory for `.zr` files whose `checksum` is this file. `unread` names any file it could not read or check.<br>
+  반대 방향은 같은 디렉터리의 `.zr` 파일 중 `checksum`이 이 파일인 것을 찾는다. 읽거나 검사하지 못한 파일이 있으면 `unread`에 그 이름을 적는다.
+- If the queried path is a symbolic link, `context` also looks in the directory of the real file. Names are relative to the directory of the queried path, and a file reached by two names is listed once.<br>
+  symbolic link로 조회하면 실제 파일이 있는 디렉터리도 찾는다. 이름은 조회한 경로의 디렉터리를 기준으로 한 상대 경로로 쓰고, 이름이 둘인 같은 파일은 한 번만 적는다.
+- If a directory cannot be listed, the query still works and `unread` names the directory.<br>
+  디렉터리 목록을 읽지 못해도 조회는 계속하고 `unread`에 그 디렉터리를 적는다.
+- To edit, name the file and use an ID inside it.<br>
+  수정할 때는 파일을 지정하고 그 파일 안의 ID를 쓴다.
 - `indirect` stops at the file boundary, which keeps the output small. `affects` continues into the other file, because it holds only IDs and a change must show its full effect. For `step.poly` in `crc16.zr` it lists `analyzer.zr:rules.crc.when`.<br>
   `indirect`는 파일 경계에서 멈춰 출력이 커지지 않게 한다. `affects`는 다른 파일까지 따라간다. ID만 담고, 수정의 영향은 빠짐없이 보여야 하기 때문이다. `crc16.zr`의 `step.poly`를 조회하면 `analyzer.zr:rules.crc.when`이 나온다.
 - In a graph program, `indirect` also stops at a loop body, and `affects` includes `main.result`, the result of the program.<br>
@@ -381,20 +359,29 @@ These tables cover stream programs only. Names in graph programs, such as `acc`,
 
 **`zera help [name]`**
 
-- Without a name it lists the topics. With a name it explains that one.<br>
-  이름 없이 실행하면 주제 목록을, 이름을 주면 그 설명을 출력한다.
+- Without a name it lists the commands and every name it can explain. With a name it prints each meaning, because a name such as `when` can have more than one.<br>
+  이름 없이 실행하면 명령 사용법과 설명할 수 있는 이름을 모두 출력한다. 이름을 주면 그 뜻을 출력한다. `when`처럼 뜻이 여러 개인 이름은 모두 보여 준다.
 - It covers how to write each part of a program (rules, tables, reports and nodes), how to write a list of changes, and the whole vocabulary of stream and graph programs.<br>
   프로그램의 각 부분(규칙, 표, 보고서, 노드)과 변경 목록을 쓰는 형식, 스트림과 그래프 프로그램의 전체 용어를 다룬다.
-- `terms` and `help` share one set of definitions. A test fails when the compiler accepts a name that has no explanation.<br>
-  `terms`와 `help`는 같은 설명을 쓴다. 컴파일러가 받는 이름에 설명이 없으면 테스트가 실패하게 한다.
+- `terms`, `help` and the compiler share the tables in `help.mts`. The compiler rejects a name that has no explanation there.<br>
+  `terms`, `help`, 컴파일러는 `help.mts`의 표를 함께 쓴다. 표에 설명이 없는 이름은 컴파일러가 받지 않는다.
 
 **Size and limits · 크기와 한계**
 
-These are estimates from a prototype without references between files or node types. `rules.request` grows from 471 B to about 1.4 KB and `rules.response` from 382 B to about 2.3 KB. The median over 52 parts is 179 B. The full `rules.request` example above is about 1.7 KB on one line, because it adds the reference to `checksum`, node types and longer explanations in `terms`. `rules.response` can also exceed 2.3 KB for the same reasons. All of `analyzer.zr` is 3.2 KB, so for a small program the gain over reading the whole file is small. Stage 3 measures the effect on a larger one.
+`rules.request` prints 1.7 KB and `rules.response` 2.7 KB, compared with 471 B and 382 B when `context` had only `uses` and `usedBy`. The median over the 52 parts of `state`, `totals`, `nodes`, `rules` and `report` is 204 B. All of `analyzer.zr` is 3.2 KB, so for a small program the gain over reading the whole file is small. Stage 3 measures the effect on a larger one.
 
-파일 간 참조와 노드 타입을 뺀 시험 코드로 잰 추정치다. `rules.request`는 471 B에서 약 1.4 KB로, `rules.response`는 382 B에서 약 2.3 KB로 늘어난다. 52개 부분의 중앙값은 179 B다. 위의 `rules.request` 예시는 한 줄로 쓰면 약 1.7 KB다. `checksum` 참조와 노드 타입이 들어가고 `terms`의 설명이 더 길기 때문이다. 같은 이유로 `rules.response`도 2.3 KB보다 커질 수 있다. `analyzer.zr` 전체가 3.2 KB이므로 작은 프로그램에서는 파일을 통째로 읽는 것과 차이가 작다. 큰 프로그램에서의 효과는 3단계에서 확인한다.
+`rules.request`는 1.7 KB, `rules.response`는 2.7 KB를 출력한다. `uses`와 `usedBy`만 있을 때는 각각 471 B, 382 B였다. `state`, `totals`, `nodes`, `rules`, `report`에 있는 52개 부분의 중앙값은 204 B다. `analyzer.zr` 전체가 3.2 KB이므로 작은 프로그램에서는 파일을 통째로 읽는 것과 차이가 작다. 큰 프로그램에서의 효과는 3단계에서 확인한다.
 
-**Undecided · 아직 정하지 않은 것**
+**Rules for later work · 이후 작업에 적용할 규칙**
+
+- Every part a new feature adds has an ID that `get` and `edit` accept.<br>
+  새 기능이 추가하는 모든 부분은 `get`과 `edit`에서 쓸 수 있는 ID를 가진다.
+- Every reference a new feature adds appears in `uses` and `usedBy`, with a test.<br>
+  새 기능이 추가하는 모든 참조는 `uses`와 `usedBy`에 나와야 하며 테스트로 확인한다.
+- When a change needs information that `context` does not show, improve the query before asking agents to read the whole file.<br>
+  수정에 필요한 정보가 `context`에 나오지 않으면, 에이전트가 파일 전체를 읽게 하기 전에 조회 기능을 먼저 개선한다.
+
+**Not covered yet · 아직 정하지 않은 것**
 
 - A description field that states the intent of each part. Stage 2 will show whether names and `terms` are enough without it.<br>
   부분마다 의도를 적는 설명 필드. 이름과 `terms`만으로 부족한지 2단계에서 보고 정한다.
@@ -409,9 +396,10 @@ These are estimates from a prototype without references between files or node ty
 |---|---|
 | `get file` | List the IDs in each section<br>섹션별 ID 목록 출력 |
 | `get file id` | Print one part or a whole section<br>한 부분 또는 섹션 전체 출력 |
-| `context file id` | Print one part, the definitions it uses and the IDs that use it<br>한 부분과 그것이 참조하는 정의, 그것을 참조하는 ID 출력 |
+| `context file id` | Print one part with what it uses, what uses it, when it runs and what its names mean<br>한 부분과 그것이 참조하는 것, 그것을 참조하는 곳, 실행 순서, 이름의 뜻을 출력 |
 | `set file id value` | Replace one existing part<br>기존 부분 하나를 교체 |
 | `edit file changes` | Apply several changes together. `-` reads them from stdin<br>여러 변경을 함께 적용. `-`이면 stdin에서 읽음 |
+| `help [name]` | List every name, or explain one<br>이름 목록을 출력하거나 이름 하나를 설명 |
 
 This `edit` adds the function code statistics from the previous section:
 
