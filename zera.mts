@@ -4,9 +4,11 @@ import {
 import { dirname, join, relative } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { setTimeout } from 'node:timers/promises';
 import { text } from 'node:stream/consumers';
 import { context, type Linked, type Part } from './context.mts';
 import { applyChanges, findPart, isStream, object, setPart } from './edit.mts';
+import { find } from './find.mts';
 import { commands, graphValues, help, instructions } from './help.mts';
 import { streamDriver } from './stream.mts';
 
@@ -177,7 +179,8 @@ async function cli(args: string[]) {
     console.log(JSON.stringify(help(...args.slice(1))));
     return;
   }
-  if (!path || !arity.get(command)?.includes(args.length) || (command === 'build' && arg !== '-o')) {
+  const complete = command === 'find' ? args.length > 2 : arity.get(command)?.includes(args.length);
+  if (!path || !complete || (command === 'build' && arg !== '-o')) {
     throw Error('Usage: zera ' + [...commands.values()].map(({ form }) => form).join(' | '));
   }
   if (command === 'build' || command === 'run') {
@@ -218,18 +221,21 @@ async function cli(args: string[]) {
   }
   if (command === 'set') {
     const value = parseJson(replacement, arg);
-    save(path, program => setPart(program, arg, value));
+    await save(path, program => setPart(program, arg, value));
     return;
   }
   if (command === 'edit') {
     const changes = parseJson(arg === '-' ? await text(process.stdin) : arg, 'edit');
     if (!Array.isArray(changes) || !changes.length) throw Error('edit: Expected nonempty array of changes');
-    save(path, program => applyChanges(program, changes));
+    await save(path, program => applyChanges(program, changes));
     return;
   }
   const program = readProgram(path);
   if (command === 'get') console.log(JSON.stringify(describe(path, program, arg)));
-  else if (command === 'context') console.log(JSON.stringify(explain(path, program, arg)));
+  else if (command === 'find') {
+    const plan = prepare(path, program);
+    console.log(JSON.stringify(find(program, args.slice(2), id => describePart(program, plan, id))));
+  } else if (command === 'context') console.log(JSON.stringify(explain(path, program, arg)));
   else prepare(path, program);
 }
 
@@ -241,10 +247,25 @@ function parseJson(source: string, name: string): unknown {
   }
 }
 
-function save(path: string, change: (program: Block) => Block) {
+async function acquire(lock: string, mode: number): Promise<number> {
+  const deadline = performance.now() + 10_000;
+  while (true) {
+    try {
+      return openSync(lock, 'wx', mode);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      if (performance.now() >= deadline) {
+        throw Error('Waited 10 seconds for ' + lock + '. If no other zera command is saving, delete that file and try again');
+      }
+    }
+    await setTimeout(50);
+  }
+}
+
+async function save(path: string, change: (program: Block) => Block) {
   const target = realpathSync(path);
   const lock = target + '.lock';
-  const fd = openSync(lock, 'wx', statSync(target).mode);
+  const fd = await acquire(lock, statSync(target).mode);
   try {
     const program = change(readProgram(target));
     prepare(target, program);

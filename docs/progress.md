@@ -155,9 +155,28 @@ Stage 3 should show whether `context` replaces reading whole sections when the p
 
 **3. Editing cost experiment (next) / 수정 비용 비교 (다음 단계)**
 
-Give the same change requests in Zera and TypeScript on two programs: a small one as a baseline and a larger one split across files. A single small file can simply be read whole, so it does not show the cost of parsing several files. The first task is to design how a Zera program is split into files. Today only the `checksum` graph can be separate.
+The first task is done: [`find`](design.md#find--부분-찾기) prints the parts that match every given word, so an agent that does not know an ID no longer has to read a whole section. A Zera program stays [one file](design.md#one-program-one-file--프로그램-하나는-파일-하나).
 
-작은 프로그램과 여러 파일로 나뉜 큰 프로그램에 같은 변경을 요청해 Zera와 TypeScript를 비교한다. 작은 프로그램의 결과는 기준값으로 쓴다. 작은 파일 하나는 통째로 읽으면 되므로 여러 파일을 파싱하는 비용이 드러나지 않는다. 첫 작업은 Zera 프로그램을 여러 파일로 나누는 방법을 설계하는 것이다. 지금은 `checksum` 그래프만 따로 둘 수 있다.
+첫 작업인 [`find`](design.md#find--부분-찾기)는 끝났다. 입력한 단어가 모두 맞는 부분만 출력하므로, ID를 모르는 에이전트가 섹션 전체를 읽지 않아도 된다. Zera 프로그램은 [파일 하나](design.md#one-program-one-file--프로그램-하나는-파일-하나)로 유지한다.
+
+Give the same change requests on two programs. The small one stays as a baseline, because a small file can simply be read whole. The large one is a log analyzer with the same behavior and more than 100 rules. Compare three forms:
+
+같은 변경을 두 프로그램에 요청한다. 작은 파일은 통째로 읽으면 되므로 작은 프로그램은 기준값으로 그대로 둔다. 큰 프로그램은 규칙이 100개가 넘는 같은 기능의 로그 분석기다. 비교 대상은 세 가지다.
+
+- One Zera file.<br>
+  Zera 파일 하나.
+- TypeScript split into several files the usual way.<br>
+  일반적인 방식으로 나눈 TypeScript 여러 파일.
+- One TypeScript file. This shows whether a difference comes from the language or from putting everything in one file. If it does as well as Zera, the case for a new language is weaker.<br>
+  TypeScript 파일 하나. 차이가 언어 때문인지 파일을 합쳤기 때문인지 구분하려고 넣는다. 결과가 Zera만큼 좋으면 새 언어가 필요한 이유가 약해진다.
+
+**Limit.** Zera can only build `watch` log analyzers today, so the results cannot be taken as results for backend programs in general.
+
+**한계.** 지금은 `watch` 로그 분석기만 만들 수 있으므로 일반 백엔드에 대한 결과로 볼 수 없다.
+
+Leave the repository history and tests out of the copies used in the experiment. An earlier test had a table similar to one of the tasks. If the decision after the experiment is to continue, build [merging by ID](design.md#one-program-one-file--프로그램-하나는-파일-하나).
+
+실험용 사본에서는 저장소 이력과 테스트를 뺀다. 예전 테스트에 과제와 비슷한 표가 있었기 때문이다. 실험 뒤 계속하기로 하면 [ID 단위 병합](design.md#one-program-one-file--프로그램-하나는-파일-하나)을 만든다.
 
 Add statistics by channel and device address. Merge slots with the same address within a channel, keep channels separate and preserve global totals. Prepare hidden tests first. Give independent sessions the same requirement, model, tool access and time budget. Start from the same tag. Record input/output tokens, retries, elapsed time, missed cases and changes to the compiler or runtime. Include tooling work in the cost. Record the tokens and lookups spent on gathering context separately. Repeat with reversed order and compare only correct outputs. Add change requests that stage 1 was not designed around, and fix the decision thresholds before the first run.
 

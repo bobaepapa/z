@@ -166,6 +166,111 @@ With these entries added to the analyzer, the [sample log](../examples/sample.lo
 - Removing rows before the end of the file. The live monitoring service in stage 5 will need it.<br>
   파일이 끝나기 전에 행을 지우는 방법. 5단계의 실시간 모니터링 서비스에서 필요하다.
 
+### One program, one file · 프로그램 하나는 파일 하나
+
+A Zera program is one file, and there is no plan to split one across files. Splitting helps people, who find a long file hard to read. An agent looks up parts by ID, so the length of the file does not matter to it in the same way, and one file keeps every reference within reach of one query.
+
+Zera 프로그램 하나는 파일 하나이며, 여러 파일로 나누는 기능은 만들지 않는다. 파일을 나누는 것은 긴 파일을 읽기 어려운 사람을 위한 방식이다. 에이전트는 ID로 필요한 부분을 조회하므로 파일 길이가 사람만큼 문제가 되지 않는다. 파일이 하나이면 조회 한 번으로 모든 참조를 찾을 수 있다.
+
+- Only a graph that several programs share is a separate file, as `checksum` is.<br>
+  여러 프로그램이 함께 쓰는 그래프만 `checksum`처럼 다른 파일에 둔다.
+- Storing one program in several files, or importing parts, will be reconsidered if simultaneous edits or reuse become a real problem.<br>
+  프로그램 하나를 여러 파일에 나눠 저장하는 방법과 import는 동시 수정이나 재사용이 실제로 문제가 되면 다시 검토한다.
+
+**Merging by ID, not implemented yet · ID 단위 병합 (아직 구현하지 않음)**
+
+With one file, two branches often change lines near each other. We compared git with trial code that merges by ID:
+
+파일이 하나이면 두 브랜치가 가까운 줄을 함께 고치는 일이 많다. git 병합과 ID 단위로 병합하는 시험 코드를 비교했다.
+
+| Pairs of edits / 수정 쌍 | git | By ID / ID 단위 |
+|---|---:|---:|
+| 3 pairs of stage 2 results / 2단계 결과물 3쌍 | 1 conflict / 1쌍 충돌 | 0 conflicts / 충돌 없음 |
+| 600 generated pairs / 임의로 만든 수정 600쌍 | about 53% conflict / 약 53% 충돌 | about 1% conflict / 약 1% 충돌 |
+
+For the three stage 2 pairs, each program merged by ID passed the tests of both changes. We chose the kinds of edits in the generated pairs, so these are not real conflict rates. The trial code also does not check rule order, and checking it will report more conflicts.
+
+2단계 결과물 3쌍은 ID 단위로 합친 프로그램이 양쪽 수정의 시험을 모두 통과했다. 임의로 만든 수정은 종류를 우리가 골랐으므로 실제 충돌 비율이 아니다. 시험 코드는 규칙 순서도 확인하지 않는다. 순서까지 확인하면 충돌은 더 많아진다.
+
+If the stage 3 experiment leads to a decision to continue, `zera merge` will be built along these lines:
+
+3단계 실험 뒤 계속하기로 하면 `zera merge`를 다음 방향으로 만든다.
+
+- Report a real conflict by ID, and run every check on the merged program.<br>
+  진짜 충돌은 ID로 알리고, 합친 프로그램은 전체 검사를 한다.
+- If both sides insert rules for the same event at the same place, report it instead of choosing an order.<br>
+  양쪽이 같은 이벤트의 규칙을 같은 자리에 넣었으면 순서를 자동으로 정하지 않고 알린다.
+- Run it from git as a merge driver. The merge button on the GitHub website does not run merge drivers.<br>
+  git merge driver로 등록해 git이 실행하게 한다. GitHub 웹의 merge 버튼은 merge driver를 실행하지 않는다.
+- Two edits can merge cleanly and still contradict each other in meaning. Only tests can find that.<br>
+  충돌 없이 합쳐져도 두 수정의 뜻이 어긋날 수 있다. 이런 문제는 테스트로만 찾을 수 있다.
+
+### Find · 부분 찾기
+
+`find file word...` prints the parts that match every word. Use it when you do not know an ID, then look at the ID with `context` before an edit. In stage 2, all three agents read the whole `rules` section because no command could do this.
+
+`find file word...`는 모든 단어가 맞는 부분을 출력한다. ID를 모를 때 `find`로 찾고, 수정하기 전에 그 ID를 `context`로 확인한다. 2단계에서는 이런 명령이 없어 에이전트 세 개가 모두 `rules` 섹션 전체를 읽었다.
+
+```console
+$ ./zera find analyzer.zr rx malformed
+{"count":2,"parts":[{"id":"rules.invalid","value":{"on":"frame","when":"invalid","set":{"malformed":["add","malformed",1]}}},{"id":"rules.badResponse","value":{"on":"rx","when":["or","exception",["not","validResponse"]],"set":{"malformed":["add","malformed",1]}}}]}
+$ ./zera find crc16.zr step xor
+{"count":1,"parts":[{"id":"step.feedback","type":"u16","instruction":["xor","shifted","poly"]}]}
+```
+
+`rules.invalid` matches `rx` because its event is `frame`, which means `tx` or `rx`.
+
+`rules.invalid`의 이벤트는 `frame`이고 `frame`은 `tx` 또는 `rx`를 뜻하므로 `rx`로도 찾을 수 있다.
+
+**What is searched · 찾는 대상**
+
+In a stream program, `find` looks at `checksum` and at each name in `state`, `totals`, `tables`, `nodes`, `rules` and `report`. In a graph program it looks at each `BLOCK.NODE`. Parts are printed in program order. It does not search other files, and the program must pass every check, as with `get`.
+
+스트림 프로그램에서는 `checksum`과 `state`, `totals`, `tables`, `nodes`, `rules`, `report`에 있는 이름 하나하나가 찾는 대상이다. 그래프 프로그램에서는 `BLOCK.NODE` 하나하나가 대상이다. 프로그램에 적힌 순서로 출력한다. 다른 파일은 찾지 않으며, `get`과 마찬가지로 프로그램이 전체 검사를 통과해야 한다.
+
+**When a word matches · 단어가 맞는 조건**
+
+A word matches a part if any of these is true. An argument with spaces counts as several words.
+
+아래 중 하나라도 해당하면 단어가 맞는 것으로 본다. 인자 하나에 공백이 있으면 여러 단어로 나눈다.
+
+- It is the name of the section or block, such as `rules` or `step`.<br>
+  섹션이나 블록의 이름과 같다. 예: `rules`, `step`.
+- It appears in the name of the part, in upper or lower case. The section name is not searched this way, so `total` does not match everything in `totals`. A word with a dot, such as `rules.crc`, is looked up in the whole `SECTION.NAME`.<br>
+  부분의 이름에 들어 있다. 대소문자는 구분하지 않는다. 섹션 이름은 이렇게 찾지 않으므로 `total`이 `totals`의 모든 항목과 맞지는 않는다. `rules.crc`처럼 점이 있는 단어는 `SECTION.NAME` 전체에서 찾는다.
+- It is the exact name of something the part reads or changes: its ID, the way a program writes it (`state.pending`, `functions.code`), its last name (`pending`, `code`), a table (`functions`) or the body block of a loop (`update`). A `reset` changes every state value, so `pending` finds it. A part that reads `crcOk` also matches `checksum`.<br>
+  그 부분이 읽거나 바꾸는 것의 이름과 정확히 같다. ID, 프로그램에 쓰는 표기(`state.pending`, `functions.code`), 마지막 이름(`pending`, `code`), 표 이름(`functions`), 반복 본문 블록의 이름(`update`)을 쓸 수 있다. `reset`은 모든 state 값을 바꾸므로 `pending`으로 찾으면 나온다. `crcOk`를 읽는 부분은 `checksum`으로도 찾을 수 있다.
+- It is the exact name of a column of the table, or of an output field of the `rows` report field.<br>
+  표의 열 이름이나 `rows` 보고서 필드의 출력 필드 이름과 정확히 같다.
+- It is the exact name of a built-in name used in the part: an event, event value, action, operator, report operator, instruction or graph value. This includes operators that `terms` leaves out, such as `add`. `b1` matches parts that read `b1`, and `bN` matches parts that read any frame byte. `rx` and `tx` also match `frame` rules, and `frame` matches `tx` and `rx` rules. A rule without `then` matches `stop`.<br>
+  그 부분에 쓰인 기본 제공 이름과 정확히 같다. 이벤트, 이벤트 값, 동작, 연산자, 보고서 연산자, instruction, 그래프 값이 해당한다. `add`처럼 `terms`에서 빼는 연산자도 찾을 수 있다. `b1`은 `b1`을 읽는 부분과, `bN`은 프레임 바이트를 하나라도 읽는 부분과 맞는다. `rx`와 `tx`는 `frame` 규칙과도, `frame`은 `tx`, `rx` 규칙과도 맞는다. `then`이 없는 규칙은 `stop`과 맞는다.
+
+Rule field names such as `on` and `set`, and numbers, are not searched.
+
+`on`, `set` 같은 규칙 필드 이름과 숫자는 찾지 않는다.
+
+**Output · 출력**
+
+- Up to 20 parts: `{"count": N, "parts": [...]}`. Each part is printed as `get` prints it.<br>
+  20개까지는 `{"count": N, "parts": [...]}`로 출력한다. 각 부분은 `get`과 같은 형식이다.
+- More than 20: `{"count": N, "ids": [...], "hint": "..."}`. Add a word to narrow the search.<br>
+  20개를 넘으면 `{"count": N, "ids": [...], "hint": "..."}`로 ID만 출력한다. 단어를 더해 범위를 좁힌다.
+- No match: `{"count": 0, "parts": []}` with exit code 0. A search without any word fails with exit code 2.<br>
+  맞는 부분이 없으면 `{"count": 0, "parts": []}`를 출력하고 종료 코드는 0이다. 단어가 하나도 없으면 종료 코드 2로 실패한다.
+
+**Size · 크기**
+
+The large program here is `analyzer.zr` with 9 copies of its 15 rules added under new names, 150 rules in all. The copies are alike, so a real program of this size can give different results.
+
+여기서 큰 프로그램은 `analyzer.zr`의 규칙 15개에 이름만 바꾼 복사본 9벌을 더해 150개로 만든 것이다. 복사본끼리 내용이 같으므로 실제 큰 프로그램에서는 결과가 다를 수 있다.
+
+| Command / 명령 | `analyzer.zr`, 3.2 KB | 150 rules / 규칙 150개, 19.9 KB |
+|---|---:|---:|
+| `get file rules` | 1.6 KB | 16.1 KB |
+| `find file rx malformed` | 266 B (2 parts) | 2.5 KB (20 parts) |
+| `find file rules reset` | 247 B (2 parts) | 2.3 KB (20 parts) |
+| `find file pending` | 1.3 KB (10 parts) | 1.4 KB (82 IDs) |
+
 ### Context · 맥락 조회
 
 `context file id` answers the questions an agent has before an edit: what does this part depend on, when does it run, what do its built-in names mean, and what will a change affect?
@@ -400,6 +505,7 @@ These tables cover stream programs only. Names in graph programs, such as `acc`,
 |---|---|
 | `get file` | List the IDs in each section<br>섹션별 ID 목록 출력 |
 | `get file id` | Print one part or a whole section<br>한 부분 또는 섹션 전체 출력 |
+| `find file word...` | Print the parts that match every word<br>모든 단어가 맞는 부분을 출력 |
 | `context file id` | Print one part with what it uses, what uses it, when it runs and what its names mean<br>한 부분과 그것이 참조하는 것, 그것을 참조하는 곳, 실행 순서, 이름의 뜻을 출력 |
 | `set file id value` | Replace one existing part<br>기존 부분 하나를 교체 |
 | `edit file changes` | Apply several changes together. `-` reads them from stdin<br>여러 변경을 함께 적용. `-`이면 stdin에서 읽음 |
@@ -463,10 +569,23 @@ This `edit` adds the function code statistics from the previous section:
 - Lines for parts that did not change stay the same, except for a trailing comma where a neighbor was added or removed.<br>
   바꾸지 않은 부분의 줄은 그대로 둔다. 바로 뒤 항목을 추가하거나 삭제해서 줄 끝의 쉼표가 바뀌는 경우는 예외다.
 
+**Edits at the same time · 동시 수정**
+
+- `set` and `edit` hold `FILE.lock` while they work. If another command holds it, they try again for up to 10 seconds. The program is read after the lock is taken, so a change applies to the latest version.<br>
+  `set`과 `edit`은 작업하는 동안 `FILE.lock`을 잡는다. 다른 명령이 잡고 있으면 최대 10초 동안 다시 시도한다. 잠근 뒤에 프로그램을 읽으므로 최신 내용에 수정이 적용된다.
+- After 10 seconds the command fails with exit code 2 and names the lock file. A lock file is never deleted automatically. If no other `zera` command is saving, it was left by a command that was stopped, and you can delete it.<br>
+  10초가 지나면 종료 코드 2로 실패하고 잠금 파일의 경로를 알린다. 잠금 파일을 자동으로 지우지는 않는다. 저장 중인 `zera` 명령이 없다면 중간에 끊긴 명령이 남긴 것이므로 지워도 된다.
+- If two commands `set` the same ID, the later one wins, and the earlier one gets no warning.<br>
+  두 명령이 같은 ID를 `set`하면 나중 것이 이긴다. 먼저 저장한 쪽에는 알리지 않는다.
+- Before commands waited, one run of 20 `edit` commands started together saved 9 changes, and the other 11 failed because of the lock. The number varies between runs. No saved change was lost.<br>
+  기다리는 기능을 넣기 전에는 `edit` 20개를 동시에 한 번 실행했을 때 9개만 저장되고 11개는 잠금 때문에 실패했다. 이 수는 실행할 때마다 다르다. 저장된 수정이 사라지지는 않았다.
+
 **Not covered yet · 아직 정하지 않은 것**
 
 - Renaming a part together with every reference to it.<br>
   이름을 바꾸면서 참조하는 곳까지 함께 고치는 명령.
+- Merging two versions of a program by ID. See [One program, one file](#one-program-one-file--프로그램-하나는-파일-하나).<br>
+  한 프로그램의 두 버전을 ID 단위로 병합하는 명령. [프로그램 하나는 파일 하나](#one-program-one-file--프로그램-하나는-파일-하나) 절에 방향을 적었다.
 
 ### Graph execution · 첫 실행 모델
 

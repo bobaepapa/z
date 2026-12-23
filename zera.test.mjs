@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { setTimeout } from 'node:timers/promises';
 import { context, references } from './context.mts';
 import { applyChanges, findPart } from './edit.mts';
+import { find } from './find.mts';
 import * as vocabulary from './help.mts';
 import { streamDriver } from './stream.mts';
 
@@ -658,20 +660,65 @@ test('a failed change names its position and leaves the file unchanged', t => {
   program.reject(/^nodes\.paired: Invalid JSON/, 'set', 'nodes.paired', '[');
 });
 
-test('edits follow symbolic links and respect a lock held by another process', t => {
+test('edits follow symbolic links', t => {
   const program = editable(t);
   const link = program.file + '.link';
   symlinkSync(program.file, link);
   assert.equal(zera('edit', link, '[["set","nodes.supported",["eq","b1",3]]]').status, 0);
   assert.equal(lstatSync(link).isSymbolicLink(), true);
   assert.deepEqual(program.get('nodes.supported').instruction, ['eq', 'b1', 3]);
-  const before = program.read();
-  writeFileSync(program.file + '.lock', 'other');
-  const result = zera('edit', program.file, '[["set","nodes.supported",["eq","b1",4]]]');
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /EEXIST/);
-  assert.equal(readFileSync(program.file + '.lock', 'utf8'), 'other');
-  assert.equal(program.read(), before);
+});
+
+function start(...args) {
+  return new Promise(resolve => {
+    execFile('./zera', args, { cwd: import.meta.dirname }, (error, stdout, stderr) => resolve({ status: error?.code ?? 0, stdout, stderr }));
+  });
+}
+
+test('edits wait for a lock held by another process', async t => {
+  async function together() {
+    const program = editable(t);
+    const names = Array.from({ length: 20 }, (_, i) => 'extra' + i);
+    const results = await Promise.all(names.map(name => start('edit', program.file, JSON.stringify([['add', 'state.' + name]]))));
+    for (const result of results) assert.deepEqual(result, { status: 0, stdout: '', stderr: '' });
+    assert.deepEqual(program.get().state.slice(-20).sort(), names.sort());
+    assert.equal(existsSync(program.file + '.lock'), false);
+  }
+  async function released() {
+    const program = editable(t);
+    const lock = program.file + '.lock';
+    writeFileSync(lock, 'other');
+    const waiting = start('edit', program.file, '[["add","state.second"]]');
+    await setTimeout(1000);
+    writeFileSync(program.file, JSON.stringify(changed(['add', 'state.first'])));
+    rmSync(lock);
+    assert.deepEqual(await waiting, { status: 0, stdout: '', stderr: '' });
+    assert.deepEqual(program.get().state.slice(-2), ['first', 'second']);
+  }
+  async function held() {
+    const program = editable(t);
+    const lock = realpathSync(program.file) + '.lock';
+    const before = program.read();
+    writeFileSync(lock, 'other');
+    const started = performance.now();
+    const result = await start('set', program.file, 'nodes.supported', '["eq","b1",4]');
+    assert.ok(performance.now() - started >= 10_000);
+    assert.equal(result.status, 2);
+    const { error } = JSON.parse(result.stderr);
+    assert.ok(error.includes(lock) && error.includes('delete that file'), error);
+    assert.equal(readFileSync(lock, 'utf8'), 'other');
+    assert.equal(program.read(), before);
+  }
+  async function impossible() {
+    const file = join(editable(t).file, '..', 'a'.repeat(250) + '.zr');
+    writeFileSync(file, JSON.stringify(readAnalyzer()));
+    const started = performance.now();
+    const result = await start('set', file, 'nodes.supported', '["eq","b1",4]');
+    assert.ok(performance.now() - started < 9000);
+    assert.equal(result.status, 2);
+    assert.match(result.stderr, /ENAMETOOLONG/);
+  }
+  await Promise.all([together(), released(), held(), impossible()]);
 });
 
 test('every listed ID can be read', t => {
@@ -919,6 +966,139 @@ test('terms explain names by position and leave out names the program defines', 
   assert.deepEqual(names(graph, 'input'), ['shr', 'acc', 'lsb', 'select']);
 });
 
+function found(program, ...words) {
+  const { count, parts, ids = parts.map(({ id }) => id) } = find(program, words, id => ({ id }));
+  assert.equal(count, ids.length);
+  return ids;
+}
+
+test('find matches the name of a section or part', () => {
+  const program = readAnalyzer();
+  const listed = section => Object.keys(program[section]).map(name => section + '.' + name);
+  assert.deepEqual(found(program, 'rules'), listed('rules'));
+  assert.deepEqual(found(program, 'nodes'), listed('nodes'));
+  assert.deepEqual(found(program, 'state'), program.state.map(name => 'state.' + name));
+  assert.deepEqual(found(program, 'checksum'), ['checksum', 'rules.crc']);
+  assert.deepEqual(found(program, 'STRAY'), ['rules.stray']);
+  assert.deepEqual(found(program, 'validre'), ['nodes.validRequest', 'nodes.validResponse']);
+  assert.deepEqual(found(program, 'total'), ['totals.total', 'rules.response', 'report.averageMs']);
+  assert.deepEqual(found(program, 'rules.CRC'), ['rules.crc']);
+  assert.deepEqual(found(program, 'rules.bad'), ['rules.badRequest', 'rules.badResponse']);
+  for (const word of ['rule', 'stream', 'watch', 'then', 'set', '256', 'missing', 'toString']) assert.deepEqual(found(program, word), [], word);
+});
+
+test('find matches the parts that a part reads or changes', () => {
+  const program = readAnalyzer();
+  const pending = ['nodes.paired', 'rules.gap', 'rules.poll', 'rules.broken', 'rules.timeout', 'rules.clear', 'rules.request', 'rules.exception', 'rules.response'];
+  assert.deepEqual(found(program, 'pending'), ['state.pending', ...pending]);
+  assert.deepEqual(found(program, 'state.pending'), ['state.pending', ...pending]);
+  assert.deepEqual(found(program, 'Pending'), ['state.pending']);
+  assert.deepEqual(found(program, 'nodes.count'), ['nodes.count', 'nodes.validRequest', 'rules.request']);
+  assert.deepEqual(found(program, 'crcOk'), ['rules.crc']);
+
+  const table = changed(...JSON.parse(documentedEdit()));
+  const users = ['rules.timeout', 'rules.request', 'rules.response', 'report.byFunction'];
+  for (const word of ['functions.code', 'tables.functions.keys.code']) assert.deepEqual(found(table, word), users, word);
+  for (const word of ['functions', 'tables.functions', 'code']) assert.deepEqual(found(table, word), ['tables.functions', ...users], word);
+  assert.deepEqual(found(table, 'functions.total'), ['rules.response', 'report.byFunction']);
+});
+
+test('find matches the columns of a table and the fields of rows', () => {
+  const program = changed(...JSON.parse(documentedEdit()), ['add', 'tables.functions.values.spare'], ['add', 'report.byFunction.label', 'requests']);
+  assert.deepEqual(found(program, 'spare'), ['tables.functions']);
+  assert.deepEqual(found(program, 'label'), ['report.byFunction']);
+  assert.deepEqual(found(program, 'averageMs'), ['report.averageMs', 'report.byFunction']);
+  for (const word of ['spar', 'keys', 'limit', 'u64']) assert.deepEqual(found(program, word), [], word);
+});
+
+test('find matches built-in names by position', () => {
+  const program = readAnalyzer();
+  const kinds = (...events) => Object.keys(program.rules).filter(name => events.includes(program.rules[name].on)).map(name => 'rules.' + name);
+  assert.deepEqual(found(program, 'rx'), kinds('rx', 'frame'));
+  assert.deepEqual(found(program, 'tx'), kinds('tx', 'frame'));
+  assert.deepEqual(found(program, 'frame'), kinds('tx', 'rx', 'frame'));
+  assert.deepEqual(found(program, 'poll'), ['rules.poll']);
+  assert.deepEqual(found(program, 'b1'), ['nodes.supported', 'nodes.matches', 'nodes.exception', 'rules.request']);
+  assert.deepEqual(found(program, 'bN'), ['nodes.count', 'nodes.supported', 'nodes.matches', 'nodes.exception', 'nodes.validResponse', 'rules.request']);
+  assert.deepEqual(found(program, 'b3'), []);
+  assert.deepEqual(found(program, 'time'), ['totals.timeouts', 'nodes.paired', 'nodes.elapsed', 'rules.timeout', 'rules.request', 'report.timeouts']);
+  assert.deepEqual(found(program, 'reset'), ['rules.gap', 'rules.broken']);
+  assert.deepEqual(found(program, 'stop'), Object.keys(program.rules).filter(name => !program.rules[name].then).map(name => 'rules.' + name));
+  assert.deepEqual(found(program, 'mul'), ['nodes.count', 'rules.request']);
+  assert.deepEqual(found(program, 'ratio'), ['report.averageMs']);
+  assert.deepEqual(found(program, 'when'), ['report.maxMs']);
+
+  const names = changed(
+    ...['tx', 'stop', 'sub', 'bN', 'frame'].map(name => ['add', 'totals.' + name]),
+    ['add', 'nodes.gap', ['ge', 'sub', 1]], ['set', 'rules.silence.when', 'gap'],
+    ['set', 'rules.poll', { on: 'poll', when: true, set: { tx: 'bN', stop: 1, frame: 1 }, then: 'continue' }],
+  );
+  assert.deepEqual(found(names, 'poll', 'frame'), ['rules.poll']);
+  assert.deepEqual(found(names, 'poll', 'rx'), []);
+  assert.ok(!found(names, 'b1').includes('rules.poll'));
+  assert.deepEqual(found(names, 'gap'), ['nodes.gap', 'rules.gap', 'rules.silence']);
+  assert.deepEqual(found(names, 'sub'), ['totals.sub', 'nodes.elapsed', 'nodes.gap', 'report.unresolved']);
+  assert.ok(found(names, 'rx').every(id => id.startsWith('rules.')));
+  assert.deepEqual(found(names, 'totals', 'rx'), []);
+});
+
+test('find looks up nodes of a graph program', () => {
+  const graph = JSON.parse(readFileSync(join(import.meta.dirname, 'crc16.zr'), 'utf8'));
+  const step = Object.keys(graph.step).map(name => 'step.' + name);
+  assert.deepEqual(found(graph, 'step'), ['update.result', ...step]);
+  assert.deepEqual(found(graph, 'step.result'), ['update.result', 'step.result']);
+  assert.deepEqual(found(graph, 'poly'), ['step.poly', 'step.feedback']);
+  assert.deepEqual(found(graph, 'acc'), ['update.mixed', 'step.odd', 'step.shifted']);
+  assert.deepEqual(found(graph, 'step', 'xor'), ['step.feedback']);
+  assert.deepEqual(found(graph, 'fold'), ['main.result']);
+
+  const names = {
+    main: { acc: ['u16', 1], result: ['repeat', 2, 'acc', 'rules'] },
+    rules: { shr: ['lsb', 'acc'], result: ['select', 'shr', 'acc', 'acc'] },
+  };
+  assert.deepEqual(found(names, 'shr'), ['rules.shr', 'rules.result']);
+  assert.deepEqual(found(names, 'main', 'acc'), ['main.acc', 'main.result']);
+  assert.deepEqual(found(names, 'stop'), []);
+});
+
+test('find needs every word and prints parts as get does', t => {
+  const program = editable(t);
+  program.edit(...JSON.parse(documentedEdit()));
+  const run = (file, ...words) => {
+    const result = zera('find', file, ...words);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.trimEnd().split('\n').length, 1);
+    return JSON.parse(result.stdout);
+  };
+  const both = run(program.file, 'rx', 'malformed');
+  assert.deepEqual(both.parts.map(({ id }) => id), ['rules.invalid', 'rules.badResponse']);
+  assert.deepEqual(run(program.file, ' rx  malformed '), both);
+  assert.deepEqual(run(program.file, 'missing'), { count: 0, parts: [] });
+  const graph = editable(t, 'crc16.zr');
+  for (const [source, words] of [[program, ['functions']], [program, ['pending']], [program, ['checksum']], [program, ['nodes']], [graph, ['step']]]) {
+    const { count, parts } = run(source.file, ...words);
+    assert.equal(count, parts.length);
+    assert.ok(count > 0);
+    for (const part of parts) assert.deepEqual(part, source.get(part.id));
+  }
+  for (const words of [[''], [' ', '\t']]) program.reject(/^find: Expected at least one word$/, 'find', ...words);
+  program.reject(/^Usage: /, 'find');
+  writeFileSync(program.file, JSON.stringify({ ...readAnalyzer(), report: { missing: 'missing' } }));
+  program.reject(/^report\.missing: /, 'find', 'pending');
+  const examples = [...documentation.matchAll(/\$ \.\/zera find (.+)\n(.*)\n/g)];
+  assert.equal(examples.length, 2);
+  for (const [, args, output] of examples) assert.equal(zera('find', ...args.split(' ')).stdout, output + '\n');
+});
+
+test('find prints only IDs when more than 20 parts match', () => {
+  const names = Array.from({ length: 21 }, (_, i) => 'state.mark' + i);
+  const search = count => find(changed(...names.slice(0, count).map(id => ['add', id])), ['mark'], id => ({ id }));
+  assert.deepEqual(search(20), { count: 20, parts: names.slice(0, 20).map(id => ({ id })) });
+  const { hint, ...rest } = search(21);
+  assert.deepEqual(rest, { count: 21, ids: names });
+  assert.match(hint, /word/);
+});
+
 test('context connects a checksum graph and the programs that use it', t => {
   const stream = editable(t);
   const dir = join(stream.file, '..');
@@ -1118,7 +1298,7 @@ test('help lists every name and explains each meaning', () => {
     return JSON.parse(result.stdout);
   };
   const { usage, names } = run();
-  assert.deepEqual(Object.keys(usage), ['build', 'run', 'analyze', 'check', 'get', 'context', 'set', 'edit', 'help']);
+  assert.deepEqual(Object.keys(usage), ['build', 'run', 'analyze', 'check', 'get', 'find', 'context', 'set', 'edit', 'help']);
   for (const [kind, list] of Object.entries(names)) {
     for (const name of list) assert.ok(vocabulary.help(name).meanings.some(item => item.kind === kind && item.meaning), name);
   }
