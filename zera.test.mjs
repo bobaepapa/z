@@ -747,8 +747,8 @@ test('context returns a part, the definitions it uses and the parts that use it'
 test('context shows a use exactly when a part cannot be removed', t => {
   const program = editable(t);
   program.edit(...JSON.parse(documentedEdit()), ['add', 'state.spare'], ['add', 'totals.spare'], ['add', 'tables.functions.values.spare'],
-    ['add', 'tables.channels', { keys: { channel: 'text', unit: 'u64' }, values: ['count'], limit: 100 }],
-    ['add', 'rules.request.set.channels', { key: ['channel', 'b0'], set: { count: ['add', 'channels.count', 1] } }],
+    ['add', 'tables.channels', { keys: { channel: 'text', code: 'u64' }, values: ['count'], limit: 100 }],
+    ['add', 'rules.request.set.channels', { key: ['channel', 'b1'], set: { count: ['add', 'channels.count', 1] } }],
   );
   const original = program.read();
   const { state, totals, nodes } = program.get();
@@ -756,7 +756,7 @@ test('context shows a use exactly when a part cannot be removed', t => {
   const ids = [
     ...state.map(key => 'state.' + key), ...totals.map(key => 'totals.' + key), ...nodes.map(key => 'nodes.' + key),
     'tables.functions', ...columns, 'tables.functions.keys.code',
-    'tables.channels', 'tables.channels.keys.channel', 'tables.channels.keys.unit', 'tables.channels.values.count',
+    'tables.channels', 'tables.channels.keys.channel', 'tables.channels.keys.code', 'tables.channels.values.count',
   ];
   const free = ids.filter(id => {
     const { usedBy } = references(JSON.parse(original), id);
