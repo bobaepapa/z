@@ -178,7 +178,7 @@ export const commands = table<Entry & { form: string }>({
   context: { form: 'context file id', meaning: 'print one part with what it uses, what uses it, which rules run before and after it and what its built-in names mean' },
   set: { form: 'set file id value', example: `zera set program.zr nodes.exception '["ge","b1",128]'`, meaning: 'replace one part; the value is JSON, so quote it for the shell, and a name is \'"NAME"\'. Prints nothing if it succeeds' },
   edit: { form: 'edit file changes|-', example: `zera edit program.zr '[["add","state.lastSlot"],["add","rules.request.set.state.lastSlot","slot"]]'`, meaning: 'apply a JSON list of changes, or read it from stdin with -. Prints nothing if it succeeds' },
-  help: { form: 'help [name]', meaning: 'list every name, or explain one' },
+  help: { form: 'help [name...]', meaning: 'list every name, or explain one or more; the name of a kind, such as "rule field", explains everything in it' },
 });
 
 const contextFields = table({
@@ -201,21 +201,31 @@ const groups: Record<string, Entries<Entry>> = {
   'context field': contextFields,
 };
 
-export function help(name?: string) {
-  if (name === undefined) {
+export function help(...names: string[]) {
+  if (!names.length) {
     return {
       usage: Object.fromEntries([...commands].map(([key, { form }]) => [key, 'zera ' + form])),
-      errors: 'a failed command prints {"error": reason} to stderr and exits with code 2',
+      errors: 'a failed command prints {"error": reason} to stderr; an error while a stream program runs is plain text. Both exit with code 2',
       names: Object.fromEntries(Object.entries(groups).map(([group, entries]) => [group, [...entries.keys()]])),
     };
   }
-  const key = eventValue(name) ?? name;
-  const meanings = Object.entries(groups).flatMap(([group, entries]) => {
-    const entry = entries.get(key);
-    if (!entry) return [];
-    const { meaning, type, form, example } = entry;
-    return [{ kind: group, type, form, meaning, example }];
+  const unknown: string[] = [];
+  const explained = names.map(name => {
+    if (Object.hasOwn(groups, name)) {
+      return { kind: name, names: Object.fromEntries([...groups[name]].map(([key, entry]) => [key, describe(entry)])) };
+    }
+    const key = eventValue(name) ?? name;
+    const meanings = Object.entries(groups).flatMap(([kind, entries]) => {
+      const entry = entries.get(key);
+      return entry ? [{ kind, ...describe(entry) }] : [];
+    });
+    if (!meanings.length) unknown.push(name);
+    return { name: key, meanings };
   });
-  if (!meanings.length) throw Error('Unknown name: ' + name + '. zera help lists every name');
-  return { name: key, meanings };
+  if (unknown.length) throw Error('Unknown name: ' + unknown.join(', ') + '. zera help lists every name');
+  return names.length === 1 ? explained[0] : explained;
+}
+
+function describe({ meaning, type, form, example }: Entry) {
+  return { type, form, meaning, example };
 }

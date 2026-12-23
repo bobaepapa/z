@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { text } from 'node:stream/consumers';
 import { context, type Linked, type Part } from './context.mts';
-import { applyChanges, findPart, object, setPart } from './edit.mts';
+import { applyChanges, findPart, isStream, object, setPart } from './edit.mts';
 import { commands, graphValues, help, instructions } from './help.mts';
 import { streamDriver } from './stream.mts';
 
@@ -171,15 +171,14 @@ function prepare(path: string, program: Block) {
 async function cli(args: string[]) {
   const arity = new Map([
     ['check', [2]], ['run', [3]], ['get', [2, 3]], ['context', [3]], ['set', [4]], ['edit', [3]], ['analyze', [3]], ['build', [4]],
-    ['help', [1, 2]],
   ]);
   const [command, path, arg, replacement] = args;
-  if ((!path && command !== 'help') || !arity.get(command)?.includes(args.length) || (command === 'build' && arg !== '-o')) {
-    throw Error('Usage: zera ' + [...commands.values()].map(({ form }) => form).join(' | '));
-  }
   if (command === 'help') {
-    console.log(JSON.stringify(help(path)));
+    console.log(JSON.stringify(help(...args.slice(1))));
     return;
+  }
+  if (!path || !arity.get(command)?.includes(args.length) || (command === 'build' && arg !== '-o')) {
+    throw Error('Usage: zera ' + [...commands.values()].map(({ form }) => form).join(' | '));
   }
   if (command === 'build' || command === 'run') {
     const plan = prepare(path, readProgram(path));
@@ -210,7 +209,9 @@ async function cli(args: string[]) {
   }
   if (command === 'analyze') {
     const { analyze } = await import('./analyze.mts');
-    const { main } = compile(readProgram(path));
+    const graph = readProgram(path);
+    if (isStream(graph)) throw Error('analyze takes a checksum graph. For a stream program, use: zera run file log');
+    const { main } = compile(graph);
     const report = await analyze(arg, input => main.evaluate({ input, values: new Map() }) === 0);
     console.log(JSON.stringify(report));
     return;

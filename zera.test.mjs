@@ -1124,15 +1124,32 @@ test('help lists every name and explains each meaning', () => {
   }
   assert.deepEqual(run('when').meanings.map(({ kind }) => kind), ['rule field', 'report operator']);
   assert.deepEqual(run('b0'), run('bN'));
+  assert.deepEqual(run('when', 'b0', 'rule field'), [run('when'), run('b0'), run('rule field')]);
+  for (const [kind, list] of Object.entries(names)) {
+    assert.ok(!Object.values(names).flat().includes(kind), kind);
+    const group = JSON.parse(JSON.stringify(vocabulary.help(kind)));
+    assert.equal(group.kind, kind);
+    assert.deepEqual(Object.keys(group.names), list);
+    for (const name of list) {
+      assert.deepEqual({ kind, ...group.names[name] }, JSON.parse(JSON.stringify(vocabulary.help(name))).meanings.find(item => item.kind === kind), name);
+    }
+  }
+  assert.match(JSON.parse(zera('help', 'when', 'missing', 'absent').stderr).error, /^Unknown name: missing, absent\. /);
   for (const name of ['missing', '', 'b256', 'toString']) {
     const result = zera('help', name);
     assert.equal(result.status, 2);
     assert.equal(result.stdout, '');
     assert.match(JSON.parse(result.stderr).error, /^Unknown name: /);
   }
-  for (const args of [[], ['help', 'when', 'extra'], ['get']]) {
-    assert.match(JSON.parse(zera(...args).stderr).error, /^Usage: zera build file -o output \| .* \| edit file changes\|- \| help \[name\]$/);
+  for (const args of [[], ['get']]) {
+    assert.match(JSON.parse(zera(...args).stderr).error, /^Usage: zera build file -o output \| .* \| edit file changes\|- \| help \[name\.\.\.\]$/);
   }
+});
+
+test('analyze points to run when it is given a stream program', () => {
+  const result = zera('analyze', 'analyzer.zr', 'examples/sample.log');
+  assert.equal(result.status, 2);
+  assert.match(JSON.parse(result.stderr).error, /use: zera run file log$/);
 });
 
 test('the examples in help are valid and compile without warnings', t => {

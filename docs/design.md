@@ -357,10 +357,12 @@ These tables cover stream programs only. Names in graph programs, such as `acc`,
 - In a graph program, `indirect` also stops at a loop body, and `affects` includes `main.result`, the result of the program.<br>
   그래프 프로그램에서 `indirect`는 반복 본문 블록 앞에서도 멈춘다. `affects`에는 프로그램의 결과인 `main.result`도 넣는다.
 
-**`zera help [name]`**
+**`zera help [name...]`**
 
 - Without a name it lists the commands and every name it can explain. With a name it prints each meaning, because a name such as `when` can have more than one.<br>
   이름 없이 실행하면 명령 사용법과 설명할 수 있는 이름을 모두 출력한다. 이름을 주면 그 뜻을 출력한다. `when`처럼 뜻이 여러 개인 이름은 모두 보여 준다.
+- Several names can be given at once. The name of a kind, such as `"rule field"`, explains everything in it.<br>
+  이름을 여러 개 줄 수 있다. `"rule field"`처럼 묶음 이름을 주면 그 안의 설명을 모두 출력한다.
 - It covers how to write each part of a program (rules, tables, reports and nodes), how to write a list of changes, and the whole vocabulary of stream and graph programs.<br>
   프로그램의 각 부분(규칙, 표, 보고서, 노드)과 변경 목록을 쓰는 형식, 스트림과 그래프 프로그램의 전체 용어를 다룬다.
 - `terms`, `help` and the compiler share the tables in `help.mts`. The compiler rejects a name that has no explanation there.<br>
@@ -401,7 +403,7 @@ These tables cover stream programs only. Names in graph programs, such as `acc`,
 | `context file id` | Print one part with what it uses, what uses it, when it runs and what its names mean<br>한 부분과 그것이 참조하는 것, 그것을 참조하는 곳, 실행 순서, 이름의 뜻을 출력 |
 | `set file id value` | Replace one existing part<br>기존 부분 하나를 교체 |
 | `edit file changes` | Apply several changes together. `-` reads them from stdin<br>여러 변경을 함께 적용. `-`이면 stdin에서 읽음 |
-| `help [name]` | List every name, or explain one<br>이름 목록을 출력하거나 이름 하나를 설명 |
+| `help [name...]` | List every name, or explain one or more names or kinds<br>이름 목록을 출력하거나 이름·묶음을 하나 이상 설명 |
 
 This `edit` adds the function code statistics from the previous section:
 
