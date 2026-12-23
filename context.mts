@@ -81,7 +81,7 @@ function streamEdges(program: Fields): Edge[] {
   return edges;
 }
 
-function programEdges(program: Fields): Edge[] {
+export function programEdges(program: Fields): Edge[] {
   return isStream(program) ? streamEdges(program) : graphEdges(program);
 }
 
@@ -115,15 +115,17 @@ function streamEffects(edges: Edge[], starts: string[]): string[] {
   return [...new Set(edges.map(([from]) => from).filter(from => reached.has(from) && !passes(from)))];
 }
 
+export function sameEvent(a: string, b: string): boolean {
+  return a === b || (a === 'frame' && ['tx', 'rx'].includes(b)) || (b === 'frame' && ['tx', 'rx'].includes(a));
+}
+
 function neighbors(program: Fields, id: string) {
   const [section, name] = parse(program, id);
   if (!isStream(program) || section !== 'rules' || name === undefined) return { before: [], after: [] };
   const rules = Object.entries(program.rules as Record<string, Rule>);
   const index = rules.findIndex(([key]) => key === name);
   const kind = rules[index][1].on;
-  function overlaps([, { on }]: [string, Rule]): boolean {
-    return on === kind || (on === 'frame' && ['tx', 'rx'].includes(kind)) || (kind === 'frame' && ['tx', 'rx'].includes(on));
-  }
+  const overlaps = ([, { on }]: [string, Rule]) => sameEvent(on, kind);
   return {
     before: rules.slice(0, index).filter(overlaps).map(([key, { on, when, then }]) =>
       ({ id: 'rules.' + key, on, when, ...(then === undefined ? {} : { then }) })),
@@ -131,32 +133,28 @@ function neighbors(program: Fields, id: string) {
   };
 }
 
-type Terms = Map<string, string>;
-
-function explain(terms: Terms, table: Map<string, { meaning: string; obvious?: true }>, name: string | undefined) {
-  const entry = name === undefined ? undefined : table.get(name);
-  if (entry && !entry.obvious) terms.set(name!, entry.meaning);
-}
+type Entry = { meaning: string; obvious?: true };
+type Look = (table: Map<string, Entry>, name: string | undefined, written?: string) => void;
 
 // Names are explained by position, because a total, node, table or block can have the name of an event, action or operator.
-function streamTerms(terms: Terms, path: string[], value: unknown) {
+function streamNames(look: Look, path: string[], value: unknown) {
   const [section, , field, , key] = path;
   if (!['nodes', 'rules', 'report'].includes(section)) return;
   function expression(item: unknown) {
-    explain(terms, eventValues, eventValue(item));
+    look(eventValues, eventValue(item), item as string);
     if (object(item)) Object.values(item).forEach(expression);
     if (!Array.isArray(item)) return;
     const [op, ...args] = item;
-    explain(terms, operators, op);
-    explain(terms, reportOperators, op);
+    look(operators, op);
+    look(reportOperators, op);
     args.forEach(expression);
   }
   if (object(value)) {
-    for (const [name, item] of Object.entries(value)) streamTerms(terms, [...path, name], item);
+    for (const [name, item] of Object.entries(value)) streamNames(look, [...path, name], item);
   } else if (section === 'rules' && path.length === 3 && field === 'on') {
-    explain(terms, events, value as string);
+    look(events, value as string);
   } else if (section === 'rules' && path.length === 3 && field === 'then') {
-    explain(terms, actions, value as string);
+    look(actions, value as string);
   } else if (section === 'rules' && path.length === 5 && key === 'key') {
     (value as unknown[]).forEach(expression);
   } else {
@@ -164,17 +162,28 @@ function streamTerms(terms: Terms, path: string[], value: unknown) {
   }
 }
 
-function graphTerms(terms: Terms, program: Fields, path: string[], value: unknown) {
+function graphNames(look: Look, program: Fields, path: string[], value: unknown) {
   if (object(value)) {
-    for (const [name, item] of Object.entries(value)) graphTerms(terms, program, [...path, name], item);
+    for (const [name, item] of Object.entries(value)) graphNames(look, program, [...path, name], item);
     return;
   }
   const [op, ...args] = value as unknown[];
-  explain(terms, instructions, op as string);
+  look(instructions, op as string);
   if (op === 'fold' || op === 'repeat') args.pop();
   for (const arg of args) {
-    if (typeof arg === 'string' && !Object.hasOwn(program[path[0]] as Fields, arg)) explain(terms, graphValues, arg);
+    if (typeof arg === 'string' && !Object.hasOwn(program[path[0]] as Fields, arg)) look(graphValues, arg);
   }
+}
+
+// `written` is the name as it appears in the program, such as b1 for the entry bN.
+export function builtInNames(program: Fields, id: string, value: unknown, visit: (name: string, entry: Entry, written: string) => void) {
+  const look: Look = (table, name, written = name) => {
+    const entry = name === undefined ? undefined : table.get(name);
+    if (entry) visit(name!, entry, written!);
+  };
+  const path = parse(program, id);
+  if (isStream(program)) streamNames(look, path, value);
+  else graphNames(look, program, path, value);
 }
 
 function present(fields: Record<string, unknown[]>) {
@@ -206,15 +215,17 @@ export function context(program: Fields, id: string, describe: (id: string, link
   for (const rule of before) follow(rule.id + '.when');
 
   const owner = stream && section === 'rules' && name !== undefined ? 'rules.' + name : id;
-  const terms: Terms = new Map();
+  const terms = new Map<string, string>();
+  function explain(source: Fields, part: string, value: unknown) {
+    builtInNames(source, part, value, (name, { meaning, obvious }) => {
+      if (!obvious) terms.set(name, meaning);
+    });
+  }
   function define(part: string, linked?: Linked) {
     const description = describe(part, linked);
     const { value, instruction = value } = description;
     const source = linked?.program ?? program;
-    if (instruction !== undefined) {
-      if (isStream(source)) streamTerms(terms, parse(source, part), instruction);
-      else graphTerms(terms, source, parse(source, part), instruction);
-    }
+    if (instruction !== undefined) explain(source, part, instruction);
     if (linked) return { ...description, id: linked.file + ':' + part };
     const setBy = stream && part.startsWith('state.') && reads.has(part)
       ? edges.filter(([from, to, write]) => write && to === part && !contains(program, owner, from)).map(([from]) => from) : [];
@@ -225,7 +236,7 @@ export function context(program: Fields, id: string, describe: (id: string, link
   const used = uses.map(target => define(target));
   if (id === 'checksum' && stream) used.push(...files.map(linked => define('main.result', linked)));
   const followed = indirect.map(target => define(target));
-  for (const { id: rule, ...fields } of before) streamTerms(terms, parse(program, rule), fields);
+  for (const { id: rule, ...fields } of before) explain(program, rule, fields);
 
   const users = [...usedBy];
   const affects: string[] = [];

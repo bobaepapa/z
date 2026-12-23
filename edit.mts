@@ -45,6 +45,10 @@ export function findPart(program: Fields, id: string): { list: boolean; value: u
   return part;
 }
 
+export function childNames(program: Fields, id: string): string[] {
+  return open(program, parse(program, id), findPart(program, id).value)?.entries.map(([name]) => name) ?? [];
+}
+
 function rewrite(program: Fields, id: string, change: (container: Container, key: string) => void): Fields {
   const path = parse(program, id);
   function visit(value: unknown, depth: number): unknown {
