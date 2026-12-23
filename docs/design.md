@@ -271,7 +271,7 @@ These are the expected results for [analyzer.zr](../analyzer.zr), with line brea
     "time": "ms since boot; 0 if the line has no time",
     "slot": "slot number; 0 if the line has none",
     "bN": "frame byte N, b0 to b255; 0 past the last byte read",
-    "length": "frame length in bytes from len=, CRC included",
+    "length": "frame length in bytes from len=, CRC included; 0 if the line has none",
     "continue": "go on to later rules",
     "frame": "tx or rx",
     "invalid": "true in tx or rx if length is outside 4 to 256 or the frame bytes do not match it; false in other events",
@@ -312,7 +312,7 @@ These are the expected results for [analyzer.zr](../analyzer.zr), with line brea
   "usedBy": ["rules.badResponse.when"],
   "terms": {
     "bN": "frame byte N, b0 to b255; 0 past the last byte read",
-    "length": "frame length in bytes from len=, CRC included"
+    "length": "frame length in bytes from len=, CRC included; 0 if the line has none"
   }
 }
 ```
@@ -341,7 +341,7 @@ These tables cover stream programs only. Names in graph programs, such as `acc`,
 |---|---|
 | `time` | ms since boot; 0 if the line has no time<br>부팅 후 경과 시간(ms). 줄에 시각이 없으면 0 |
 | `slot` | slot number; 0 if the line has none<br>슬롯 번호. 줄에 없으면 0 |
-| `length` | frame length in bytes from `len=`, CRC included<br>`len=`에 적힌 프레임 길이(바이트). CRC를 포함한다 |
+| `length` | frame length in bytes from `len=`, CRC included; 0 if the line has none<br>`len=`에 적힌 프레임 길이(바이트). CRC를 포함하며 줄에 없으면 0 |
 | `lost` | number of records lost in a `gap`; 0 in other events<br>`gap`에서 누락된 기록 수. 다른 이벤트에서는 0 |
 | `invalid` | true in `tx` or `rx` if `length` is outside 4 to 256 or the frame bytes do not match it; false in other events<br>`tx`, `rx`에서 `length`가 4~256을 벗어나거나 프레임 바이트가 `length`와 맞지 않으면 참. 다른 이벤트에서는 거짓 |
 | `crcOk` | true in `tx` or `rx` if the `checksum` graph returns 0 for the whole frame; false if `invalid` and in other events<br>`tx`, `rx`에서 프레임 전체를 `checksum` 그래프로 계산한 값이 0이면 참. `invalid`이거나 다른 이벤트이면 거짓 |
@@ -374,6 +374,11 @@ These tables cover stream programs only. Names in graph programs, such as `acc`,
 - Edits work as they do now: name the file, then use an ID inside it.<br>
   수정은 지금처럼 파일을 지정하고 그 파일 안의 ID로 한다.
 
+- `indirect` stops at the file boundary, which keeps the output small. `affects` continues into the other file, because it holds only IDs and a change must show its full effect. For `step.poly` in `crc16.zr` it lists `analyzer.zr:rules.crc.when`.<br>
+  `indirect`는 파일 경계에서 멈춰 출력이 커지지 않게 한다. `affects`는 다른 파일까지 따라간다. ID만 담고, 수정의 영향은 빠짐없이 보여야 하기 때문이다. `crc16.zr`의 `step.poly`를 조회하면 `analyzer.zr:rules.crc.when`이 나온다.
+- In a graph program, `indirect` also stops at a loop body, and `affects` includes `main.result`, the result of the program.<br>
+  그래프 프로그램에서 `indirect`는 반복 본문 블록 앞에서도 멈춘다. `affects`에는 프로그램의 결과인 `main.result`도 넣는다.
+
 **`zera help [name]`**
 
 - Without a name it lists the topics. With a name it explains that one.<br>
@@ -393,8 +398,6 @@ These are estimates from a prototype without references between files or node ty
 
 - A description field that states the intent of each part. Stage 2 will show whether names and `terms` are enough without it.<br>
   부분마다 의도를 적는 설명 필드. 이름과 `terms`만으로 부족한지 2단계에서 보고 정한다.
-- Whether `indirect` and `affects` continue through `checksum` into the other file. The `rules.request` example stops at `checksum`.<br>
-  `indirect`와 `affects`가 `checksum`을 거쳐 다른 파일까지 따라갈지. 위 `rules.request` 예시는 `checksum`에서 멈춘다.
 
 ### Edit commands · 수정 명령
 

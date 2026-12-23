@@ -100,9 +100,19 @@ The `context` command returns a part, the definitions it uses and the IDs that u
 
 **2. Complete context (next) / 맥락 조회 완성 (다음 단계)**
 
-Extend `context` and add a `help` command, following the [draft in the design](design.md#context-draft--맥락-조회-초안). The stage is done when an agent in a new session makes three changes correctly with `zera` commands alone, without reading `.zr` files, documentation or compiler and runtime source. Choose the three changes before the work starts, and keep them different from the stage 3 tasks.
+Extend `context` and add a `help` command, following the [draft in the design](design.md#context-draft--맥락-조회-초안). The stage is done when an agent in a new session makes three changes correctly with `zera` commands alone, without reading `.zr` files, documentation or compiler and runtime source. The changes below were chosen before the work started and differ from the stage 3 tasks.
 
-[설계 문서의 초안](design.md#context-draft--맥락-조회-초안)에 따라 `context`를 확장하고 `help` 명령을 추가한다. 새 세션의 에이전트가 `.zr` 파일, 문서, 컴파일러와 런타임 소스를 읽지 않고 `zera` 명령만으로 수정 3건을 정확히 끝내면 완료다. 수정 3건은 작업을 시작하기 전에 정하고 3단계 과제와 겹치지 않게 한다.
+[설계 문서의 초안](design.md#context-draft--맥락-조회-초안)에 따라 `context`를 확장하고 `help` 명령을 추가한다. 새 세션의 에이전트가 `.zr` 파일, 문서, 컴파일러와 런타임 소스를 읽지 않고 `zera` 명령만으로 수정 3건을 정확히 끝내면 완료다. 아래 수정 3건은 작업을 시작하기 전에 정했고 3단계 과제와 겹치지 않는다.
+
+| Change / 수정 | Request / 요구사항 |
+|---|---|
+| A | Count a TX frame whose length is not 8 as `malformed` even if its function code is unsupported. Every other frame is classified as before<br>길이가 8이 아닌 TX 프레임은 지원하지 않는 function code여도 `malformed`로 센다. 나머지 프레임의 분류는 그대로 둔다 |
+| B | Count a normal response that arrives more than 1000 ms after its request as `late`, not in `responses`. It ends the request and is left out of `averageMs`, `maxMs` and `unresolved`. Exceptions stay as they are<br>요청 후 1000 ms를 넘겨 도착한 정상 응답은 `responses` 대신 `late`로 센다. 요청은 끝난 것으로 보고 `averageMs`, `maxMs`, `unresolved`에서는 뺀다. 예외 응답은 그대로 둔다 |
+| C | Also count CRC errors by direction as `crcErrorsTx` and `crcErrorsRx`. Keep the `crcErrors` total and the stderr lines<br>CRC 오류를 방향별로 `crcErrorsTx`, `crcErrorsRx`로도 센다. `crcErrors` 합계와 stderr 출력은 유지한다 |
+
+Each change gets one new session that starts from the original `analyzer.zr` and has no project or user instructions. The result is compared with a report prepared in advance from a separate log. Reading a file any other way than through `zera` counts as a failure. Failed runs are recorded too. One run per change shows that the information is enough, not how often an agent succeeds.
+
+수정마다 새 세션을 하나씩 쓴다. 원본 `analyzer.zr`에서 시작하고 프로젝트나 사용자 지침은 주지 않는다. 별도 로그로 미리 만든 보고서와 결과를 비교한다. `zera` 외의 방법으로 파일을 읽으면 실패로 본다. 실패한 실행도 기록한다. 수정마다 한 번씩만 실행하므로 정보가 충분한지는 알 수 있지만 성공률은 알 수 없다.
 
 **3. Editing cost experiment / 수정 비용 비교**
 
