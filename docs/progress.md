@@ -142,6 +142,8 @@ The text returned includes the output of `ls`, `head`, `wc` and `grep`. Commands
   모든 세션이 `context`만 쓰지 않고 `get`으로 `rules` 섹션 전체를 읽었다. 받은 출력도 모두 `analyzer.zr` 크기(3.2 KB)보다 많았다. 명령의 절반가량은 `help`였다. 모델이 학습하지 않은 언어를 배우는 데 드는 비용이다.
 - All three first tried `analyze analyzer.zr` to run the program. It accepts only a checksum graph, and the error at the time, `main: expected block`, did not point to `run`.<br>
   세 세션 모두 프로그램을 실행하려고 `analyze analyzer.zr`을 먼저 시도했다. 이 명령은 체크섬 그래프만 받으며, 당시 오류 메시지 `main: expected block`만 봐서는 `run`을 써야 한다는 것을 알 수 없었다.
+- After these runs, the `analyze` error was changed to give the `run` command, and `help` now takes several names or a whole kind at once. The effect has not been measured.<br>
+  시험이 끝난 뒤 `analyze` 오류에 `run` 명령을 안내하도록 고쳤고, `help`에 여러 이름이나 묶음 이름을 한 번에 줄 수 있게 했다. 효과는 아직 재지 않았다.
 - C needed one retry because a total cannot be added before another one. A used `context` with a name instead of an ID.<br>
   C는 total을 다른 total 앞에 넣으려다 한 번 다시 시도했다. A는 `context`에 ID 대신 이름만 썼다.
 - A could not test its change, because the session was not allowed to write a new log. B and C passed one through stdin.<br>
