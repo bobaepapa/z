@@ -163,8 +163,8 @@ With these entries added to the analyzer, the [sample log](../examples/sample.lo
 
 **Not covered yet · 아직 정하지 않은 것**
 
-- Removing rows before the end of the file. The live monitoring service in stage 4 will need it.<br>
-  파일이 끝나기 전에 행을 지우는 방법. 4단계의 실시간 모니터링 서비스에서 필요하다.
+- Removing rows before the end of the file. The live monitoring service in stage 5 will need it.<br>
+  파일이 끝나기 전에 행을 지우는 방법. 5단계의 실시간 모니터링 서비스에서 필요하다.
 
 ### Context · 맥락 조회
 
@@ -209,6 +209,192 @@ $ ./zera context crc16.zr step.feedback
   간접 참조. `uses`는 직접 참조하는 것만 보여 주므로, 노드가 읽는 값을 어디에서 바꾸는지 알려면 한 번 더 조회해야 한다.
 - References across files, such as `crcOk` to the `checksum` graph.<br>
   `crcOk`와 `checksum` 그래프처럼 파일 사이의 참조.
+
+The [draft below](#context-draft--맥락-조회-초안) covers all four.
+
+네 가지 모두 [아래 초안](#context-draft--맥락-조회-초안)에서 다룬다.
+
+#### Context draft · 맥락 조회 초안
+
+**This is a draft. None of it is implemented yet.** It is the work of stage 2 in the [roadmap](../README.md#roadmap) and covers the four gaps listed above.
+
+**이 절은 초안이며 아직 구현되지 않았다.** [로드맵](../README.md#roadmap) 2단계에서 할 일이고, 위에 적은 네 가지 빠진 정보를 다룬다.
+
+`uses` and `usedBy` keep their meaning. The fields below are added to the output, and a new field that would be empty is left out.
+
+`uses`와 `usedBy`의 뜻은 바뀌지 않는다. 출력에 아래 필드를 더하며, 새 필드에 담을 내용이 없으면 그 필드는 출력하지 않는다.
+
+| Field / 필드 | Content / 내용 |
+|---|---|
+| `before` | For a rule or a part of one: the rules that check the same event first, in order, each with its ID, `on`, `when` and, if present, `then`. `frame` overlaps `tx` and `rx`. A `continue` rule does not end the event but still runs first, so it is included<br>규칙이나 규칙의 일부를 조회할 때, 같은 이벤트를 먼저 검사하는 규칙들. 순서대로 ID, `on`, `when`과 `then`(있을 때만)을 담는다. `frame`은 `tx`, `rx`와 겹치는 것으로 본다. `continue` 규칙은 이벤트를 끝내지 않지만 먼저 실행되므로 포함한다 |
+| `after` | IDs of the rules that check the same event later<br>같은 이벤트를 나중에 검사하는 규칙의 ID |
+| `indirect` | Definitions reached by following the nodes in `uses` and the conditions in `before`, except those already in `uses`. Following stops at state, totals and tables<br>`uses`의 노드와 `before`의 조건을 따라가면 나오는 정의 중 `uses`에 없는 것. state, totals, 표에서 멈춘다 |
+| `setBy` | Added to each state value that the part or a followed node reads: IDs of the rule parts that change it, including the `then` of a `reset` rule. The queried rule itself is left out, and a value that is only written gets no `setBy`<br>조회한 부분이나 따라간 노드가 읽는 state 값에 붙인다. 규칙 안에서 그 값을 바꾸는 부분의 ID이며 `reset` 규칙의 `then`도 포함한다. 조회한 규칙 자신은 빼고, 쓰기만 하는 값에는 붙이지 않는다 |
+| `affects` | IDs in rules and report fields reached by following the nodes in `usedBy`, except those already in `usedBy`. Following stops at state<br>`usedBy`의 노드를 따라가면 닿는 규칙과 보고서 필드의 ID 중 `usedBy`에 없는 것. state에서 멈춘다 |
+| `terms` | One line for each built-in name, event kind and action in the output, and for operators whose name does not make the meaning clear. Obvious ones such as `add` are left out<br>출력에 나온 기본 제공 이름, 이벤트 종류, 동작과 이름만으로 뜻을 알기 어려운 연산자를 한 줄씩 설명한다. `add`처럼 분명한 것은 뺀다 |
+
+**Examples · 예시**
+
+These are the expected results for [analyzer.zr](../analyzer.zr), with line breaks added for reading. For `rules.request`, `before` shows that a request is counted only after five earlier rules let it through.
+
+[analyzer.zr](../analyzer.zr)에서 예상되는 결과이며, 읽기 쉽게 줄을 나눴다. `rules.request`의 `before`를 보면 앞의 규칙 다섯 개를 지나온 요청만 집계된다는 것을 알 수 있다.
+
+```json
+{
+  "id": "rules.request",
+  "value": {"on": "tx", "when": true, "set": {"requests": ["add", "requests", 1], "state.pending": 1, "state.sent": "time", "state.slot": "slot", "state.unit": "b0", "state.fn": "b1", "state.expected": ["mul", "count", 2]}},
+  "uses": [
+    {"id": "totals.requests"},
+    {"id": "state.pending"},
+    {"id": "state.sent"},
+    {"id": "state.slot"},
+    {"id": "state.unit"},
+    {"id": "state.fn"},
+    {"id": "state.expected"},
+    {"id": "nodes.count", "type": "u64", "instruction": ["add", ["mul", "b4", 256], "b5"]}
+  ],
+  "indirect": [
+    {"id": "checksum", "value": "crc16.zr"},
+    {"id": "nodes.supported", "type": "bool", "instruction": ["or", ["eq", "b1", 3], ["eq", "b1", 4]]},
+    {"id": "nodes.validRequest", "type": "bool", "instruction": ["and", ["eq", "length", 8], ["ge", "count", 1], ["ge", 125, "count"]]}
+  ],
+  "before": [
+    {"id": "rules.clear", "on": "tx", "when": true, "then": "continue"},
+    {"id": "rules.invalid", "on": "frame", "when": "invalid"},
+    {"id": "rules.crc", "on": "frame", "when": ["not", "crcOk"], "then": "diagnose"},
+    {"id": "rules.unsupported", "on": "tx", "when": ["not", "supported"]},
+    {"id": "rules.badRequest", "on": "tx", "when": ["not", "validRequest"]}
+  ],
+  "usedBy": [],
+  "terms": {
+    "tx": "request frame sent, even if invalid",
+    "time": "ms since boot; 0 if the line has no time",
+    "slot": "slot number; 0 if the line has none",
+    "bN": "frame byte N, b0 to b255; 0 past the last byte read",
+    "length": "frame length in bytes from len=, CRC included",
+    "continue": "go on to later rules",
+    "frame": "tx or rx",
+    "invalid": "true in tx or rx if length is outside 4 to 256 or the frame bytes do not match it; false in other events",
+    "crcOk": "true in tx or rx if the checksum graph returns 0 for the whole frame; false if invalid and in other events",
+    "diagnose": "end the event and write line, channel, slot and direction to stderr as a CRC error"
+  }
+}
+```
+
+`nodes.count` reaches `rules.badRequest` through `nodes.validRequest`, so that rule appears in `affects`:
+
+`nodes.count`는 `nodes.validRequest`를 거쳐 `rules.badRequest`에 쓰이므로 이 규칙이 `affects`에 나온다.
+
+```json
+{
+  "id": "nodes.count",
+  "type": "u64",
+  "instruction": ["add", ["mul", "b4", 256], "b5"],
+  "uses": [],
+  "usedBy": ["nodes.validRequest", "rules.request.set.state.expected"],
+  "affects": ["rules.badRequest.when"],
+  "terms": {"bN": "frame byte N, b0 to b255; 0 past the last byte read"}
+}
+```
+
+`nodes.validResponse` reads `state.expected`, so `setBy` lists what changes it:
+
+`nodes.validResponse`는 `state.expected`를 읽으므로 이 값을 바꾸는 곳이 `setBy`에 나온다.
+
+```json
+{
+  "id": "nodes.validResponse",
+  "type": "bool",
+  "instruction": ["and", ["eq", "b2", "state.expected"], ["eq", "length", ["add", "state.expected", 5]]],
+  "uses": [
+    {"id": "state.expected", "setBy": ["rules.gap.then", "rules.broken.then", "rules.request.set.state.expected"]}
+  ],
+  "usedBy": ["rules.badResponse.when"],
+  "terms": {
+    "bN": "frame byte N, b0 to b255; 0 past the last byte read",
+    "length": "frame length in bytes from len=, CRC included"
+  }
+}
+```
+
+**Vocabulary · 용어**
+
+The names already work as described here. What is new is that `terms` and `help` will explain them.
+
+이름의 뜻은 지금 동작하는 그대로다. 이 설명을 `terms`와 `help`로 보여 주는 것이 새로 할 일이다.
+
+These tables cover stream programs only. Names in graph programs, such as `acc`, `byte` and `fold`, are described under [Graph execution](#graph-execution--첫-실행-모델). `help` covers both.
+
+아래 표는 스트림 프로그램의 용어만 다룬다. `acc`, `byte`, `fold` 같은 그래프 프로그램의 용어는 [Graph execution](#graph-execution--첫-실행-모델) 절에 있다. `help`는 둘 다 다룬다.
+
+| Event / 이벤트 | Meaning / 뜻 |
+|---|---|
+| `gap` | the log lost records; the line names no channel<br>로그 기록이 누락됨. 이 줄에는 채널이 없다 |
+| `poll` | POLL line for one slot; it has no time<br>슬롯 하나에 대한 POLL 줄. 시각이 없다 |
+| `broken` | line that starts with `watch ` but cannot be read as another event; values that could not be read are 0 or null. A `watch: dropped=` line without a valid number is ignored instead<br>`watch `로 시작하지만 다른 이벤트로 읽을 수 없는 줄. 읽지 못한 값은 0 또는 null이다. `watch: dropped=` 뒤의 숫자를 읽지 못한 줄은 `broken`이 아니라 무시한다 |
+| `silence` | RX line with `len=0` and `(무응답)`: the slot did not respond<br>`len=0`과 `(무응답)`이 찍힌 RX 줄. 해당 슬롯에서 응답이 없었다는 뜻이다 |
+| `tx` | request frame sent, even if `invalid`<br>보낸 요청 프레임. `invalid`인 프레임도 포함한다 |
+| `rx` | response frame received, even if `invalid`<br>받은 응답 프레임. `invalid`인 프레임도 포함한다 |
+| `frame` | `tx` or `rx`<br>`tx` 또는 `rx` |
+
+| Event value / 이벤트 값 | Meaning / 뜻 |
+|---|---|
+| `time` | ms since boot; 0 if the line has no time<br>부팅 후 경과 시간(ms). 줄에 시각이 없으면 0 |
+| `slot` | slot number; 0 if the line has none<br>슬롯 번호. 줄에 없으면 0 |
+| `length` | frame length in bytes from `len=`, CRC included<br>`len=`에 적힌 프레임 길이(바이트). CRC를 포함한다 |
+| `lost` | number of records lost in a `gap`; 0 in other events<br>`gap`에서 누락된 기록 수. 다른 이벤트에서는 0 |
+| `invalid` | true in `tx` or `rx` if `length` is outside 4 to 256 or the frame bytes do not match it; false in other events<br>`tx`, `rx`에서 `length`가 4~256을 벗어나거나 프레임 바이트가 `length`와 맞지 않으면 참. 다른 이벤트에서는 거짓 |
+| `crcOk` | true in `tx` or `rx` if the `checksum` graph returns 0 for the whole frame; false if `invalid` and in other events<br>`tx`, `rx`에서 프레임 전체를 `checksum` 그래프로 계산한 값이 0이면 참. `invalid`이거나 다른 이벤트이면 거짓 |
+| `channel` | channel digits as text; null if the line has none; usable only as a table key<br>채널 번호를 적힌 그대로 담은 문자열. 줄에 없으면 null. 표의 키로만 쓸 수 있다 |
+| `bN` | frame byte N, `b0` to `b255`; 0 past the last byte read<br>프레임의 N번 바이트(`b0`~`b255`). 마지막으로 읽은 바이트 뒤는 0 |
+
+| Action / 동작 | Meaning / 뜻 |
+|---|---|
+| `stop` | end the event; the default without `then`<br>이벤트 처리를 끝낸다. `then`이 없을 때의 기본 동작이다 |
+| `continue` | go on to later rules<br>뒤 규칙도 계속 검사한다 |
+| `reset` | end the event and set the channel's state to 0, or every channel's if the line has no channel<br>이벤트 처리를 끝내고 해당 채널의 state를 0으로 만든다. 줄에 채널이 없으면 모든 채널의 state를 0으로 만든다 |
+| `diagnose` | end the event and write line, channel, slot and direction to stderr as a CRC error<br>이벤트 처리를 끝내고 CRC 오류로 줄 번호, 채널, 슬롯, 방향을 stderr에 쓴다 |
+
+| Operator / 연산자 | Meaning / 뜻 |
+|---|---|
+| `sub` | u64 subtraction; a result below 0 wraps to a large value<br>u64 뺄셈. 결과가 0보다 작아지면 큰 값이 된다 |
+| `band` | bitwise AND<br>비트 단위 AND |
+| `ratio` | in a report: the first value divided by the second, with decimals; null if the second is 0<br>보고서에서 첫 값을 둘째 값으로 나눈 값(소수 포함). 둘째 값이 0이면 null |
+| `when` | in a report: the second value; null if the first is 0<br>보고서에서 둘째 값. 첫 값이 0이면 null |
+| `rows` | in a report: an array with one object per table row<br>보고서에서 표의 행마다 객체 하나를 담은 배열 |
+
+**References between files · 파일 간 참조**
+
+- A part in another file is written as `file:ID`, such as `crc16.zr:main.result`.<br>
+  다른 파일의 부분은 `crc16.zr:main.result`처럼 `파일:ID`로 표시한다.
+- A part that reads `crcOk` uses `checksum`, and `checksum` uses `main.result` of its graph.<br>
+  `crcOk`를 읽는 부분은 `checksum`을 사용하는 것으로 보고, `checksum`은 그 그래프의 `main.result`를 사용하는 것으로 본다.
+- For the other direction, `context` looks in the same directory for `.zr` files whose `checksum` is this file. The output names any file it could not read.<br>
+  반대 방향은 같은 디렉터리의 `.zr` 파일 중 `checksum`이 이 파일인 것을 찾는다. 읽지 못한 파일이 있으면 출력에 그 이름을 적는다.
+- Edits work as they do now: name the file, then use an ID inside it.<br>
+  수정은 지금처럼 파일을 지정하고 그 파일 안의 ID로 한다.
+
+**`zera help [name]`**
+
+- Without a name it lists the topics. With a name it explains that one.<br>
+  이름 없이 실행하면 주제 목록을, 이름을 주면 그 설명을 출력한다.
+- It covers how to write each part of a program (rules, tables, reports and nodes), how to write a list of changes, and the whole vocabulary of stream and graph programs.<br>
+  프로그램의 각 부분(규칙, 표, 보고서, 노드)과 변경 목록을 쓰는 형식, 스트림과 그래프 프로그램의 전체 용어를 다룬다.
+- `terms` and `help` share one set of definitions. A test fails when the compiler accepts a name that has no explanation.<br>
+  `terms`와 `help`는 같은 설명을 쓴다. 컴파일러가 받는 이름에 설명이 없으면 테스트가 실패하게 한다.
+
+**Size and limits · 크기와 한계**
+
+These are estimates from a prototype without references between files or node types. `rules.request` grows from 471 B to about 1.4 KB and `rules.response` from 382 B to about 2.3 KB. The median over 52 parts is 179 B. The full `rules.request` example above is about 1.7 KB on one line, because it adds the reference to `checksum`, node types and longer explanations in `terms`. `rules.response` can also exceed 2.3 KB for the same reasons. All of `analyzer.zr` is 3.2 KB, so for a small program the gain over reading the whole file is small. Stage 3 measures the effect on a larger one.
+
+파일 간 참조와 노드 타입을 뺀 시험 코드로 잰 추정치다. `rules.request`는 471 B에서 약 1.4 KB로, `rules.response`는 382 B에서 약 2.3 KB로 늘어난다. 52개 부분의 중앙값은 179 B다. 위의 `rules.request` 예시는 한 줄로 쓰면 약 1.7 KB다. `checksum` 참조와 노드 타입이 들어가고 `terms`의 설명이 더 길기 때문이다. 같은 이유로 `rules.response`도 2.3 KB보다 커질 수 있다. `analyzer.zr` 전체가 3.2 KB이므로 작은 프로그램에서는 파일을 통째로 읽는 것과 차이가 작다. 큰 프로그램에서의 효과는 3단계에서 확인한다.
+
+**Undecided · 아직 정하지 않은 것**
+
+- A description field that states the intent of each part. Stage 2 will show whether names and `terms` are enough without it.<br>
+  부분마다 의도를 적는 설명 필드. 이름과 `terms`만으로 부족한지 2단계에서 보고 정한다.
+- Whether `indirect` and `affects` continue through `checksum` into the other file. The `rules.request` example stops at `checksum`.<br>
+  `indirect`와 `affects`가 `checksum`을 거쳐 다른 파일까지 따라갈지. 위 `rules.request` 예시는 `checksum`에서 멈춘다.
 
 ### Edit commands · 수정 명령
 
