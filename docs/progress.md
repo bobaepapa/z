@@ -98,7 +98,17 @@ The `context` command returns a part, the definitions it uses and the IDs that u
 
 `context` 명령은 한 부분과 그것이 참조하는 정의, 그것을 참조하는 ID를 보여 준다. 맥락을 즉시 파악하게 하는 것이 주요 목표이며, [설계 문서의 규칙](design.md#context--맥락-조회)을 아래 모든 단계에 적용한다.
 
-**2. Editing cost experiment / 수정 비용 비교**
+**2. Complete context (next) / 맥락 조회 완성 (다음 단계)**
+
+Extend `context` and add a `help` command, following the [draft in the design](design.md#context-draft--맥락-조회-초안). The stage is done when an agent in a new session makes three changes correctly with `zera` commands alone, without reading `.zr` files, documentation or compiler and runtime source. Choose the three changes before the work starts, and keep them different from the stage 3 tasks.
+
+[설계 문서의 초안](design.md#context-draft--맥락-조회-초안)에 따라 `context`를 확장하고 `help` 명령을 추가한다. 새 세션의 에이전트가 `.zr` 파일, 문서, 컴파일러와 런타임 소스를 읽지 않고 `zera` 명령만으로 수정 3건을 정확히 끝내면 완료다. 수정 3건은 작업을 시작하기 전에 정하고 3단계 과제와 겹치지 않게 한다.
+
+**3. Editing cost experiment / 수정 비용 비교**
+
+Give the same change requests in Zera and TypeScript on two programs: a small one as a baseline and a larger one split across files. A single small file can simply be read whole, so it does not show the cost of parsing several files. The first task is to design how a Zera program is split into files. Today only the `checksum` graph can be separate.
+
+작은 프로그램과 여러 파일로 나뉜 큰 프로그램에 같은 변경을 요청해 Zera와 TypeScript를 비교한다. 작은 프로그램의 결과는 기준값으로 쓴다. 작은 파일 하나는 통째로 읽으면 되므로 여러 파일을 파싱하는 비용이 드러나지 않는다. 첫 작업은 Zera 프로그램을 여러 파일로 나누는 방법을 설계하는 것이다. 지금은 `checksum` 그래프만 따로 둘 수 있다.
 
 Add statistics by channel and device address. Merge slots with the same address within a channel, keep channels separate and preserve global totals. Prepare hidden tests first. Give independent sessions the same requirement, model, tool access and time budget. Start from the same tag. Record input/output tokens, retries, elapsed time, missed cases and changes to the compiler or runtime. Include tooling work in the cost. Record the tokens and lookups spent on gathering context separately. Repeat with reversed order and compare only correct outputs. Add change requests that stage 1 was not designed around, and fix the decision thresholds before the first run.
 
@@ -108,15 +118,15 @@ Add statistics by channel and device address. Merge slots with the same address 
 
 도구 수정에 비용이 집중되면 부족한 언어 기능을 먼저 검토한다. 그래프 편집 비용이 크면 노드 단위 수정과 파일 전체 수정을 비교한다. 최초 구현의 토큰 기록은 없다.
 
-**3. Systems programming / 시스템 프로그래밍** — Replay sanitized field captures locally, benchmark Linux and test long-running input with bounded memory. Compare error locations and request outcomes against independently labeled cases.
+**4. Systems programming / 시스템 프로그래밍** — Replay sanitized field captures locally, benchmark Linux and test long-running input with bounded memory. Compare error locations and request outcomes against independently labeled cases.
 
 민감한 정보를 제거한 실장비 로그를 로컬에서 재생하고 Linux 성능과 장시간 입력 시 메모리 사용량을 측정한다. 별도로 판정한 오류 위치와 요청 결과를 대조한다.
 
-**4. Backend development / 백엔드 개발** — Prototype a live monitoring service that reuses the same rules. Compare replay and live results, then evaluate reconnects, backpressure and per-device state cleanup.
+**5. Backend development / 백엔드 개발** — Prototype a live monitoring service that reuses the same rules. Compare replay and live results, then evaluate reconnects, backpressure and per-device state cleanup.
 
 같은 규칙을 사용하는 실시간 모니터링 서비스를 시범 구현한다. 파일 재생 결과와 실시간 결과가 일치하는지 확인하고 재연결, 처리량 초과, 장비별 상태 정리를 검토한다.
 
-**5. Compiler independence / 컴파일러 독립** — Identify which parts of the TypeScript compiler Zera can express, then test a self-hosted build. Evaluate a dedicated machine-code backend separately.
+**6. Compiler independence / 컴파일러 독립** — Identify which parts of the TypeScript compiler Zera can express, then test a self-hosted build. Evaluate a dedicated machine-code backend separately.
 
 현재 TypeScript 컴파일러 중 Zera로 표현할 수 있는 부분부터 파악하고 Zera로 컴파일러 자체를 빌드하는 실험을 한다. 자체 기계어 생성 backend는 별도로 검토한다.
 
