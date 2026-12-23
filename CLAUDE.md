@@ -6,6 +6,7 @@ Apply this to every change to the language, compiler or CLI:
 
 - Every new part has an ID that `get` and `edit` accept.
 - Every new reference appears in `uses` and `usedBy` of `zera context` (`context.mts`), with a test.
+- Every new built-in name, event kind, action or operator is explained in `help.mts`, which the compiler takes its names from.
 - If an edit needs information that `context` does not show, improve the query before relying on reading the whole file.
 
 The full rules and current gaps are in the Context section of `docs/design.md`.

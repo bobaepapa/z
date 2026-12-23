@@ -56,7 +56,8 @@ The aim is practical: replace existing languages early, one real workload at a t
 | Part | Status |
 |---|---|
 | Editing by ID | Read, add, replace or remove any part of a program, including rules, tables and reports. Several changes can be applied together. Types, references and cycles are checked before saving. |
-| Context by ID | `context` returns one part, the definitions it uses and the IDs that use it. |
+| Context by ID | `context` returns one part, the definitions it uses, the rules that run before and after it, the meaning of its built-in names and what a change affects, including across files. |
+| Built-in help | `help` explains every built-in name, how to write each part and how to write a list of changes. |
 | CRC-16 program | [crc16.zr](crc16.zr) runs in the interpreter or as a native binary built through LLVM IR. |
 | Log analyzer | [analyzer.zr](analyzer.zr) matches Modbus RTU requests with responses and reports errors and latency. |
 | Reference | [analyze.mts](analyze.mts) implements the same analyzer in TypeScript. Tests compare the two. |
@@ -64,7 +65,8 @@ The aim is practical: replace existing languages early, one real workload at a t
 **Current limits**
 
 - The [edit commands](docs/design.md#edit-commands--수정-명령) cannot rename a part together with its references.
-- [`context`](docs/design.md#context--맥락-조회) does not show rule order, references between files or the meaning of built-in names and events.
+- [`context`](docs/design.md#context--맥락-조회) shows what a part does, but not why it was written that way. A program has no place for descriptions.
+- On a small program, one `context` result can be close to the size of the whole file. Larger programs have not been measured.
 - [Keyed tables](docs/design.md#keyed-tables--키별-표) hold only u64 values, and their rows cannot be removed before the end of the file.
 - The log parser is handwritten C, and the compiler is written in TypeScript.
 - Tests use synthetic logs. Field captures and Linux performance have not been measured.
@@ -84,7 +86,8 @@ git clone https://github.com/bobaepapa/zera.git && cd zera
 # List IDs, read one node, edit a copy
 ./zera get crc16.zr
 ./zera get crc16.zr step.poly                # {"id":"step.poly","type":"u16","instruction":["u16",40961]}
-./zera context crc16.zr step.shifted         # the node, what it uses and what uses it
+./zera context crc16.zr step.shifted         # the node, what it uses, what uses it and what its names mean
+./zera help                                  # every name; add one, such as shr, to explain it
 cp crc16.zr demo.zr
 ./zera set demo.zr main.seed '["u16",0]'
 ./zera edit demo.zr '[["add","main.zero",["u16",0]],["set","main.result",["fold","input","zero","update"]],["remove","main.seed"]]'
@@ -118,7 +121,7 @@ Each stage has an exit condition. The next stage starts only when it is met.
 |---|---|---|
 | **0. Alpha** ✅ | Graph checks, interpreter, native build, log analyzer | Native and TypeScript analyzers agree on the test suite |
 | **1. Editable language** ✅ | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be added to `analyzer.zr` with the edit commands alone, with no compiler or runtime change |
-| **2. Complete context** ← next | A wider `context` and a `help` command ([draft](docs/design.md#context-draft--맥락-조회-초안)) | An agent in a new session makes three changes chosen in advance correctly, using only `zera` commands and without reading `.zr` files, documentation or compiler and runtime source |
+| **2. Complete context** ← next | A wider `context` and a `help` command ([design](docs/design.md#context--맥락-조회)) | An agent in a new session makes three changes chosen in advance correctly, using only `zera` commands and without reading `.zr` files, documentation or compiler and runtime source |
 | **3. Edit-cost experiment** | The same change requests given to agents in Zera and TypeScript, on a small program as a baseline and on a larger one split across files | Results are published, including failures, and we decide whether to continue, redesign or stop |
 | **4. Systems programming** | Replay of sanitized field logs, Linux benchmarks, long-running input | Results match independently labeled logs and memory stays bounded |
 | **5. Backend development** | A live monitoring service using the same rules | Live and replayed results match, including after reconnects and overload |
