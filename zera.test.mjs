@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, linkSync, lstatSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { references } from './context.mts';
-import { findPart } from './edit.mts';
+import { context, references } from './context.mts';
+import { applyChanges, findPart } from './edit.mts';
+import * as vocabulary from './help.mts';
+import { streamDriver } from './stream.mts';
 
 function zera(...args) {
   return spawnSync('./zera', args, { cwd: import.meta.dirname, encoding: 'utf8' });
@@ -687,6 +689,10 @@ test('every listed ID can be read', t => {
   assert.equal(zera('get', 'analyzer.zr', 'nodes.missing').status, 2);
 });
 
+function meaning(table, name) {
+  return vocabulary[table].get(name).meaning;
+}
+
 function contextOf(program, id) {
   const result = zera('context', program.file, id);
   assert.equal(result.status, 0, id + result.stderr);
@@ -697,6 +703,8 @@ test('context returns a part, the definitions it uses and the parts that use it'
   const graph = editable(t, 'crc16.zr');
   assert.deepEqual(contextOf(graph, 'step.shifted'), {
     id: 'step.shifted', type: 'u16', instruction: ['shr', 'acc', 1], uses: [], usedBy: ['step.feedback', 'step.result'],
+    affects: ['main.result', 'analyzer.zr:rules.crc.when'],
+    terms: { shr: meaning('instructions', 'shr'), acc: meaning('graphValues', 'acc') },
   });
   const update = contextOf(graph, 'update');
   assert.deepEqual(update.uses, [graph.get('step.result')]);
@@ -705,14 +713,17 @@ test('context returns a part, the definitions it uses and the parts that use it'
   const program = editable(t);
   program.edit(...JSON.parse(documentedEdit()));
   assert.deepEqual(contextOf(program, 'nodes.elapsed'), {
-    ...program.get('nodes.elapsed'), uses: [{ id: 'state.sent' }],
+    ...program.get('nodes.elapsed'),
+    uses: [{ id: 'state.sent', setBy: ['rules.gap.then', 'rules.broken.then', 'rules.request.set.state.sent'] }],
     usedBy: ['rules.response.set.total', 'rules.response.set.maximum', 'rules.response.set.functions.set.total'],
+    affects: ['report.averageMs', 'report.maxMs', 'report.byFunction.averageMs'],
+    terms: { sub: meaning('operators', 'sub'), time: meaning('eventValues', 'time') },
   });
   assert.deepEqual(contextOf(program, 'state.fn').usedBy, [
     'nodes.matches', 'rules.gap.then', 'rules.broken.then', 'rules.timeout.set.functions.key',
     'rules.request.set.state.fn', 'rules.response.set.functions.key',
   ]);
-  assert.deepEqual(contextOf(program, 'rules.timeout').uses, [
+  assert.deepEqual(contextOf(program, 'rules.timeout').uses.map(({ setBy, ...part }) => part), [
     program.get('nodes.paired'), { id: 'totals.timeouts' }, { id: 'state.pending' }, program.get('tables.functions'),
     program.get('tables.functions.keys.code'), { id: 'state.fn' }, { id: 'tables.functions.values.timeouts' },
   ]);
@@ -736,8 +747,8 @@ test('context returns a part, the definitions it uses and the parts that use it'
 test('context shows a use exactly when a part cannot be removed', t => {
   const program = editable(t);
   program.edit(...JSON.parse(documentedEdit()), ['add', 'state.spare'], ['add', 'totals.spare'], ['add', 'tables.functions.values.spare'],
-    ['add', 'tables.channels', { keys: { channel: 'text', unit: 'u64' }, values: ['count'], limit: 100 }],
-    ['add', 'rules.request.set.channels', { key: ['channel', 'b0'], set: { count: ['add', 'channels.count', 1] } }],
+    ['add', 'tables.channels', { keys: { channel: 'text', code: 'u64' }, values: ['count'], limit: 100 }],
+    ['add', 'rules.request.set.channels', { key: ['channel', 'b1'], set: { count: ['add', 'channels.count', 1] } }],
   );
   const original = program.read();
   const { state, totals, nodes } = program.get();
@@ -745,7 +756,7 @@ test('context shows a use exactly when a part cannot be removed', t => {
   const ids = [
     ...state.map(key => 'state.' + key), ...totals.map(key => 'totals.' + key), ...nodes.map(key => 'nodes.' + key),
     'tables.functions', ...columns, 'tables.functions.keys.code',
-    'tables.channels', 'tables.channels.keys.channel', 'tables.channels.keys.unit', 'tables.channels.values.count',
+    'tables.channels', 'tables.channels.keys.channel', 'tables.channels.keys.code', 'tables.channels.values.count',
   ];
   const free = ids.filter(id => {
     const { usedBy } = references(JSON.parse(original), id);
@@ -757,4 +768,412 @@ test('context shows a use exactly when a part cannot be removed', t => {
     return removed;
   });
   assert.deepEqual(free, ['state.spare', 'totals.spare', 'tables.functions.values.spare']);
+});
+
+function explore(program, id, files = []) {
+  return context(program, id, (target, linked) => ({ id: target, value: findPart(linked?.program ?? program, target).value }), files);
+}
+
+function changed(...changes) {
+  const program = applyChanges(readAnalyzer(), changes);
+  streamDriver(program);
+  return program;
+}
+
+const documentation = readFileSync(join(import.meta.dirname, 'docs/design.md'), 'utf8');
+
+test('context prints the documented examples', t => {
+  const program = editable(t);
+  const blocks = [...documentation.matchAll(/```json\n([\s\S]*?)```/g)].map(match => match[1]);
+  const examples = blocks.filter(block => block.startsWith('{\n  "id": ')).map(block => JSON.parse(block));
+  assert.deepEqual(examples.map(({ id }) => id), ['rules.request', 'nodes.count', 'nodes.validResponse']);
+  for (const example of examples) {
+    const result = zera('context', program.file, example.id);
+    assert.equal(result.stdout, JSON.stringify(example) + '\n');
+  }
+  const [, id, output] = documentation.match(/\$ \.\/zera context crc16\.zr (\S+)\n(.*)\n/);
+  assert.equal(zera('context', join(program.file, '..', 'crc16.zr'), id).stdout, output + '\n');
+});
+
+test('context lists the rules that check the same event before and after a rule', () => {
+  const program = readAnalyzer();
+  const names = part => explore(program, part).before?.map(({ id }) => id.slice('rules.'.length));
+  assert.deepEqual(names('rules.invalid'), ['clear']);
+  assert.deepEqual(names('rules.stray'), ['invalid', 'crc']);
+  assert.deepEqual(names('rules.request.set.state.pending'), ['clear', 'invalid', 'crc', 'unsupported', 'badRequest']);
+  assert.deepEqual(explore(program, 'rules.invalid').before, [{ id: 'rules.clear', on: 'tx', when: true, then: 'continue' }]);
+  assert.deepEqual(explore(program, 'rules.crc').after, [
+    'rules.unsupported', 'rules.badRequest', 'rules.request', 'rules.stray', 'rules.exception', 'rules.badResponse', 'rules.response',
+  ]);
+  assert.deepEqual(explore(program, 'rules.clear').after.slice(0, 3), ['rules.invalid', 'rules.crc', 'rules.unsupported']);
+  assert.deepEqual(explore(program, 'rules.timeout.when').after, ['rules.silence']);
+  for (const id of ['rules', 'rules.gap', 'nodes.paired']) {
+    const result = explore(program, id);
+    assert.equal(Object.hasOwn(result, 'before') || Object.hasOwn(result, 'after'), false, id);
+  }
+});
+
+test('context follows nodes and earlier conditions without repeating a definition', () => {
+  const ids = (program, id) => explore(program, id).indirect?.map(part => part.id);
+  const program = readAnalyzer();
+  assert.deepEqual(ids(program, 'nodes.matches'), ['state.pending', 'state.slot', 'state.sent']);
+  assert.deepEqual(ids(program, 'rules.stray'), [
+    'nodes.paired', 'state.pending', 'state.slot', 'state.sent', 'state.unit', 'state.fn', 'checksum',
+  ]);
+  assert.equal(ids(program, 'nodes.count'), undefined);
+  assert.equal(ids(program, 'rules.gap'), undefined);
+  const crc = changed(['add', 'nodes.intact', ['not', 'crcOk']], ['set', 'rules.crc.when', 'intact']);
+  assert.deepEqual(explore(crc, 'nodes.intact').uses.map(part => part.id), ['checksum']);
+  assert.deepEqual(ids(crc, 'rules.crc'), ['checksum']);
+
+  const graph = JSON.parse(readFileSync(join(import.meta.dirname, 'crc16.zr'), 'utf8'));
+  assert.deepEqual(ids(graph, 'step.result'), ['step.poly']);
+  assert.equal(ids(graph, 'main.result'), undefined);
+  graph.main.crc = graph.main.result;
+  graph.main.result = ['xor', 'crc', 'seed'];
+  assert.equal(ids(graph, 'main.result'), undefined);
+});
+
+test('context lists what else changes a state value that is read', () => {
+  const setBy = (program, id, state) => [...explore(program, id).uses, ...explore(program, id).indirect ?? []]
+    .find(part => part.id === 'state.' + state).setBy;
+  const program = readAnalyzer();
+  assert.equal(setBy(program, 'rules.poll', 'pending'), undefined);
+  assert.equal(setBy(program, 'rules.gap', 'pending'), undefined);
+  const others = ['rules.gap.then', 'rules.poll.set.state.pending', 'rules.broken.then', 'rules.clear.set.state.pending',
+    'rules.request.set.state.pending', 'rules.exception.set.state.pending', 'rules.response.set.state.pending'];
+  for (const id of ['rules.timeout', 'rules.timeout.when']) assert.deepEqual(setBy(program, id, 'pending'), others);
+  assert.deepEqual(setBy(program, 'nodes.paired', 'slot'), ['rules.gap.then', 'rules.broken.then', 'rules.request.set.state.slot']);
+  assert.deepEqual(setBy(program, 'rules.stray', 'unit'), ['rules.gap.then', 'rules.broken.then', 'rules.request.set.state.unit']);
+
+  const own = changed(['add', 'state.seen'], ['add', 'rules.poll.set.state.seen', ['add', 'state.seen', 1]]);
+  for (const id of ['rules.poll', 'rules.poll.set.state.seen']) {
+    assert.deepEqual(setBy(own, id, 'seen'), ['rules.gap.then', 'rules.broken.then'], id);
+  }
+  const direct = changed(['set', 'rules.unsupported.when', ['eq', 'state.unit', 0]], ['remove', 'nodes.supported']);
+  assert.deepEqual(setBy(direct, 'rules.badRequest', 'unit'), ['rules.gap.then', 'rules.broken.then', 'rules.request.set.state.unit']);
+});
+
+test('context lists the rules and report fields that a change reaches', () => {
+  const program = readAnalyzer();
+  assert.deepEqual(explore(program, 'state.pending').affects, ['rules.timeout.when', 'rules.stray.when']);
+  assert.deepEqual(explore(program, 'nodes.paired').affects, ['rules.stray.when']);
+  assert.deepEqual(explore(program, 'nodes.elapsed').affects, ['report.averageMs', 'report.maxMs']);
+  assert.deepEqual(explore(program, 'state.sent').affects, [
+    'rules.timeout.when', 'rules.stray.when', 'rules.response.set.total', 'rules.response.set.maximum', 'report.averageMs', 'report.maxMs',
+  ]);
+  for (const id of ['nodes.validRequest', 'totals.total', 'rules.request', 'rules.response.set.total']) {
+    assert.equal(explore(program, id).affects, undefined, id);
+  }
+  const crc = changed(['add', 'nodes.intact', ['not', 'crcOk']], ['set', 'rules.crc.when', 'intact']);
+  assert.deepEqual(explore(crc, 'checksum').usedBy, ['nodes.intact']);
+  assert.deepEqual(explore(crc, 'checksum').affects, ['rules.crc.when']);
+
+  const table = changed(
+    ...JSON.parse(documentedEdit()), ['add', 'totals.first'], ['add', 'totals.second'],
+    ['add', 'nodes.sum', ['add', 'first', 'second']],
+    ['add', 'rules.poll.set.first', ['add', 'second', 'slot']], ['add', 'rules.gap.set.second', 'sum'],
+    ['add', 'rules.timeout.set.functions.set.total', 'sum'],
+    ['set', 'rules.silence.when', ['ge', 'second', 1]], ['add', 'report.second', 'second'],
+  );
+  assert.deepEqual(explore(table, 'nodes.elapsed').affects, ['report.averageMs', 'report.maxMs', 'report.byFunction.averageMs']);
+  // The two totals feed each other, so following them has to end.
+  assert.deepEqual(explore(table, 'totals.first').affects, [
+    'rules.gap.set.second', 'rules.timeout.set.functions.set.total', 'rules.silence.when', 'rules.response.set.functions.set.total',
+    'report.byFunction.averageMs', 'report.second',
+  ]);
+  assert.deepEqual(explore(table, 'state.fn').affects, ['rules.stray.when']);
+});
+
+test('terms explain names by position and leave out names the program defines', () => {
+  const names = (program, id, files) => Object.keys(explore(program, id, files).terms ?? {});
+  const program = changed(
+    ...['gap', 'sub', 'tx', 'stop', 'band', 'bN', 'on'].map(name => ['add', 'totals.' + name]),
+    ['set', 'rules.gap.set', { gap: ['add', 'gap', 'sub'], tx: ['max', 'stop', 'band'], on: 'bN' }],
+    ['add', 'rules.stop', { on: 'poll', when: ['ge', 'b255', 1], set: {}, then: 'stop' }, 'poll'],
+    ['add', 'tables.rows', { keys: { slot: 'u64', channel: 'text' }, values: ['time', 'when'], limit: 2 }],
+    ['add', 'rules.silence.set.rows', { key: ['slot', 'channel'], set: { time: ['sub', 'rows.time', 'lost'] } }],
+    ['add', 'report.rows', ['rows', 'rows', { slot: 'rows.slot', gap: 'gap', mean: ['ratio', 'rows.time', 'sub'], when: ['when', 'tx', 'stop'] }]],
+  );
+  assert.deepEqual(names(program, 'rules.gap'), ['gap', 'reset']);
+  assert.deepEqual(names(program, 'rules.gap.set'), []);
+  assert.deepEqual(names(program, 'rules.gap.on'), ['gap']);
+  assert.deepEqual(names(program, 'rules.gap.then'), ['reset']);
+  assert.deepEqual(names(program, 'rules.stop'), ['poll', 'bN', 'stop']);
+  assert.deepEqual(names(program, 'rules.silence.set.rows'), ['slot', 'channel', 'sub', 'lost', 'time', 'silence']);
+  assert.deepEqual(names(program, 'rules.silence.set.rows.key'), ['slot', 'channel', 'time', 'silence']);
+  assert.deepEqual(names(program, 'report.rows'), ['rows', 'ratio', 'when']);
+  assert.deepEqual(names(program, 'report.rows.mean'), ['ratio']);
+  for (const id of ['state', 'totals', 'totals.gap', 'tables', 'tables.rows']) assert.deepEqual(names(program, id), [], id);
+  assert.deepEqual(names(program, 'rules.poll'), ['poll', 'bN', 'stop']);
+
+  const graph = {
+    main: { acc: ['u16', 1], byte: ['fold', 'input', 'acc', 'byte'], result: ['repeat', 2, 'byte', 'input'] },
+    byte: { result: ['xor', 'acc', 'byte'] },
+    input: { byte: ['shr', 'acc', 1], odd: ['lsb', 'byte'], result: ['select', 'odd', 'acc', 'byte'] },
+  };
+  assert.deepEqual(names(graph, 'main.acc'), []);
+  assert.deepEqual(names(graph, 'main.byte'), ['fold', 'input', 'acc', 'byte']);
+  assert.deepEqual(names(graph, 'main.result'), ['repeat', 'fold', 'input', 'select', 'acc']);
+  assert.deepEqual(names(graph, 'byte'), ['acc', 'byte']);
+  assert.deepEqual(names(graph, 'input'), ['shr', 'acc', 'lsb', 'select']);
+});
+
+test('context connects a checksum graph and the programs that use it', t => {
+  const stream = editable(t);
+  const dir = join(stream.file, '..');
+  const graph = { file: join(dir, 'crc16.zr'), get: id => JSON.parse(zera('get', join(dir, 'crc16.zr'), id).stdout) };
+  const checksum = contextOf(stream, 'checksum');
+  assert.deepEqual(checksum.uses, [{ ...graph.get('main.result'), id: 'crc16.zr:main.result' }]);
+  assert.deepEqual(Object.keys(checksum.terms), ['fold', 'input']);
+  assert.deepEqual(checksum.usedBy, ['rules.crc.when']);
+  assert.deepEqual(contextOf(stream, 'rules.crc').uses[0], { id: 'checksum', value: 'crc16.zr' });
+
+  const analyzer = readAnalyzer();
+  function write(name, change = {}) {
+    writeFileSync(join(dir, name), JSON.stringify({ ...analyzer, ...change }));
+  }
+  copyFileSync(graph.file, join(dir, 'other.zr'));
+  symlinkSync(graph.file, join(dir, 'alias.zr'));
+  write('unrelated.zr', { checksum: 'other.zr' });
+  write('linked.zr', { checksum: 'alias.zr' });
+  write('main.zr');
+  const users = ['analyzer.zr', 'linked.zr', 'main.zr'];
+  if (existsSync(join(dir, 'CRC16.zr'))) {
+    write('upper.zr', { checksum: 'CRC16.zr' });
+    users.push('upper.zr');
+  }
+  const result = contextOf(graph, 'main.result');
+  assert.deepEqual(result.usedBy, users.map(file => file + ':checksum'));
+  assert.deepEqual(result.affects, users.map(file => file + ':rules.crc.when'));
+  assert.equal(Object.hasOwn(result, 'unread'), false);
+  assert.deepEqual(contextOf({ file: join(dir, 'alias.zr') }, 'main.result'), result);
+  assert.deepEqual(contextOf(graph, 'step.poly').affects, ['main.result', ...result.affects]);
+  assert.deepEqual(contextOf(graph, 'main.seed').affects, result.affects);
+  assert.deepEqual(contextOf(graph, 'main').usedBy, result.usedBy);
+
+  writeFileSync(join(dir, 'broken.zr'), '{');
+  write('invalid.zr', { report: { missing: 'missing' } });
+  write('dangling.zr', { checksum: 'missing.zr' });
+  mkdirSync(join(dir, 'folder.zr'));
+  assert.deepEqual(contextOf(graph, 'main.result'), { ...result, unread: ['broken.zr', 'dangling.zr', 'folder.zr', 'invalid.zr'] });
+  assert.equal(Object.hasOwn(contextOf(stream, 'checksum'), 'unread'), false);
+});
+
+test('context finds the users of a graph through a link to another directory', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'zera-link-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const [real, near] = ['real', 'near'].map(name => join(dir, name));
+  mkdirSync(real);
+  mkdirSync(near);
+  copyFileSync(join(import.meta.dirname, 'crc16.zr'), join(real, 'crc16.zr'));
+  symlinkSync('../real/crc16.zr', join(near, 'link.zr'));
+  function write(file, checksum) {
+    writeFileSync(file, JSON.stringify({ ...readAnalyzer(), checksum }));
+  }
+  write(join(real, 'far.zr'), 'crc16.zr');
+  write(join(real, 'shared.zr'), 'crc16.zr');
+  write(join(near, 'user.zr'), 'link.zr');
+  symlinkSync('../real/shared.zr', join(near, 'shared.zr'));
+  writeFileSync(join(real, 'broken.zr'), '{');
+  symlinkSync('near', join(dir, 'folder'));
+  for (const folder of ['near', 'folder']) {
+    const result = contextOf({ file: join(dir, folder, 'link.zr') }, 'main.result');
+    const users = ['shared.zr', 'user.zr', '../real/far.zr'];
+    assert.deepEqual(result.usedBy, users.map(file => file + ':checksum'));
+    assert.deepEqual(result.affects, users.map(file => file + ':rules.crc.when'));
+    assert.deepEqual(result.unread, ['../real/broken.zr']);
+  }
+  assert.deepEqual(contextOf({ file: join(real, 'crc16.zr') }, 'main.result').usedBy, ['far.zr:checksum', 'shared.zr:checksum']);
+});
+
+test('context names a directory that it cannot list', { skip: process.getuid?.() === 0 }, t => {
+  const { file } = editable(t, 'crc16.zr');
+  const dir = join(file, '..');
+  const near = mkdtempSync(join(tmpdir(), 'zera-near-'));
+  t.after(() => rmSync(near, { recursive: true }));
+  symlinkSync(file, join(near, 'link.zr'));
+  chmodSync(dir, 0o311);
+  try {
+    const direct = contextOf({ file }, 'main.result');
+    assert.deepEqual(direct.usedBy, []);
+    assert.deepEqual(direct.unread, ['.']);
+    const { unread } = contextOf({ file: join(near, 'link.zr') }, 'main.result');
+    assert.equal(unread.length, 1);
+    assert.equal(realpathSync(join(near, unread[0])), realpathSync(dir));
+  } finally {
+    chmodSync(dir, 0o755);
+  }
+});
+
+test('context accepts a colon in the name of a file that uses the graph', t => {
+  const { file } = editable(t, 'crc16.zr');
+  writeFileSync(join(file, '..', 'a:nodes.b.zr'), JSON.stringify(readAnalyzer()));
+  const files = ['a:nodes.b.zr', 'analyzer.zr'];
+  const result = contextOf({ file }, 'main.result');
+  assert.deepEqual(result.usedBy, files.map(name => name + ':checksum'));
+  assert.deepEqual(result.affects, files.map(name => name + ':rules.crc.when'));
+  assert.deepEqual(contextOf({ file }, 'step.poly').affects, ['main.result', ...result.affects]);
+});
+
+test('a block named like a file is not confused with a part of that file', () => {
+  const graph = { main: { result: ['repeat', 1, 'one', 'analyzer'], one: ['u16', 1] }, analyzer: { result: ['shr', 'acc', 1] } };
+  const files = [{ file: 'analyzer.zr', program: readAnalyzer() }];
+  assert.deepEqual(explore(graph, 'analyzer', files).affects, ['analyzer.zr:rules.crc.when']);
+  assert.deepEqual(explore(graph, 'analyzer', files).usedBy, ['main.result']);
+});
+
+// Iterate over a copy of the table: restoring the entries would make a live iterator visit them again.
+function withoutName(table, name, check) {
+  const entries = [...table];
+  table.delete(name);
+  try {
+    check();
+  } finally {
+    table.clear();
+    for (const [key, value] of entries) table.set(key, value);
+  }
+}
+
+test('the stream compiler accepts exactly the names that help explains', () => {
+  const { events, eventValues, actions, operators, reportOperators } = vocabulary;
+  function accepts(table, name, change) {
+    const program = channelProgram();
+    change(program, program.rules.count);
+    assert.doesNotThrow(() => streamDriver(program), name);
+    withoutName(table, name, () => assert.throws(() => streamDriver(program), name));
+  }
+  // Operands come from the documented form, so this also checks the form.
+  const sample = form => JSON.parse(form.replace(', ...', '').replaceAll('u64', '1').replaceAll('bool', 'true'));
+  for (const name of [...events.keys()]) accepts(events, name, (_, rule) => { rule.on = name; });
+  for (const name of [...actions.keys()]) accepts(actions, name, (_, rule) => { rule.then = name; });
+  for (const [name, { type }] of [...eventValues]) {
+    accepts(eventValues, name, (program, rule) => {
+      if (type === 'bool') rule.when = name;
+      else if (type === 'u64') rule.set.lines = ['add', 'next', name === 'bN' ? 'b7' : name];
+      else assert.deepEqual(rule.set.channels.key, [name]);
+    });
+  }
+  for (const [name, { type, form }] of [...operators]) {
+    accepts(operators, name, (program, rule) => {
+      rule.on = 'tx';
+      if (type === 'bool') rule.when = sample(form);
+      else rule.set.channels.set.copy = sample(form);
+    });
+  }
+  for (const [name, { form }] of [...reportOperators]) {
+    accepts(reportOperators, name, program => {
+      program.report = { field: name === 'rows' ? ['rows', 'channels', { lines: 'lines' }] : sample(form) };
+    });
+  }
+  const { eventValue } = vocabulary;
+  assert.deepEqual(['b0', 'b255', 'b256', 'b01', 'bN', 'slot', 'toString'].map(eventValue), ['bN', 'bN', undefined, undefined, undefined, 'slot', undefined]);
+});
+
+test('the graph compiler accepts exactly the names that help explains', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'zera-names-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, 'program.zr');
+  const program = {
+    main: { seed: ['u16', 1], crc: ['fold', 'input', 'seed', 'update'], result: ['repeat', 2, 'crc', 'step'] },
+    update: { result: ['xor', 'acc', 'byte'] },
+    step: { odd: ['lsb', 'acc'], half: ['shr', 'acc', 1], result: ['select', 'odd', 'half', 'acc'] },
+  };
+  writeFileSync(file, JSON.stringify(program));
+  const { instructions, graphValues } = vocabulary;
+  const nodes = Object.values(program).flatMap(block => Object.values(block));
+  assert.deepEqual(new Set(nodes.map(([op]) => op)), new Set(instructions.keys()));
+  assert.equal(zera('check', file).status, 0);
+  const url = new URL('help.mts', import.meta.url).href;
+  for (const [table, names] of [['instructions', instructions], ['graphValues', graphValues]]) {
+    for (const name of names.keys()) {
+      const remove = `import { ${table} } from '${url}'; ${table}.delete('${name}');`;
+      const result = spawnSync(process.execPath, ['--import', 'data:text/javascript,' + encodeURIComponent(remove), 'zera.mts', 'check', file],
+        { cwd: import.meta.dirname, encoding: 'utf8' });
+      assert.equal(result.status, 2, name);
+      assert.match(JSON.parse(result.stderr).error, table === 'instructions' ? /unknown operation$/ : RegExp('unknown reference ' + name + '$'));
+    }
+  }
+});
+
+test('the documented vocabulary matches help', () => {
+  for (const [heading, table] of [
+    ['Event / 이벤트', 'events'], ['Event value / 이벤트 값', 'eventValues'], ['Action / 동작', 'actions'], ['Operator / 연산자'],
+  ]) {
+    const rows = documentation.split('| ' + heading + ' | Meaning / 뜻 |\n|---|---|\n')[1].split('\n\n')[0].split('\n');
+    const documented = Object.fromEntries(rows.map(row => {
+      const [, name, text] = row.match(/^\| `(\w+)` \| (.*?)<br>/);
+      return [name, text.replaceAll('`', '').replace(/ +/g, ' ')];
+    }));
+    const entries = table ? [...vocabulary[table]] : [...vocabulary.operators, ...vocabulary.reportOperators];
+    const explained = entries.filter(([, entry]) => !entry.obvious).map(([name, entry]) => [name, entry.meaning]);
+    assert.deepEqual(documented, Object.fromEntries(explained));
+  }
+});
+
+test('help lists every name and explains each meaning', () => {
+  const run = (...args) => {
+    const result = zera('help', ...args);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  const { usage, names } = run();
+  assert.deepEqual(Object.keys(usage), ['build', 'run', 'analyze', 'check', 'get', 'context', 'set', 'edit', 'help']);
+  for (const [kind, list] of Object.entries(names)) {
+    for (const name of list) assert.ok(vocabulary.help(name).meanings.some(item => item.kind === kind && item.meaning), name);
+  }
+  assert.deepEqual(run('when').meanings.map(({ kind }) => kind), ['rule field', 'report operator']);
+  assert.deepEqual(run('b0'), run('bN'));
+  assert.deepEqual(run('when', 'b0', 'rule field'), [run('when'), run('b0'), run('rule field')]);
+  for (const [kind, list] of Object.entries(names)) {
+    assert.ok(!Object.values(names).flat().includes(kind), kind);
+    const group = JSON.parse(JSON.stringify(vocabulary.help(kind)));
+    assert.equal(group.kind, kind);
+    assert.deepEqual(Object.keys(group.names), list);
+    for (const name of list) {
+      assert.deepEqual({ kind, ...group.names[name] }, JSON.parse(JSON.stringify(vocabulary.help(name))).meanings.find(item => item.kind === kind), name);
+    }
+  }
+  assert.match(JSON.parse(zera('help', 'when', 'missing', 'absent').stderr).error, /^Unknown name: missing, absent\. /);
+  for (const name of ['missing', '', 'b256', 'toString']) {
+    const result = zera('help', name);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout, '');
+    assert.match(JSON.parse(result.stderr).error, /^Unknown name: /);
+  }
+  for (const args of [[], ['get']]) {
+    assert.match(JSON.parse(zera(...args).stderr).error, /^Usage: zera build file -o output \| .* \| edit file changes\|- \| help \[name\.\.\.\]$/);
+  }
+});
+
+test('analyze points to run when it is given a stream program', () => {
+  const result = zera('analyze', 'analyzer.zr', 'examples/sample.log');
+  assert.equal(result.status, 2);
+  assert.match(JSON.parse(result.stderr).error, /use: zera run file log$/);
+});
+
+test('the examples in help are valid and compile without warnings', t => {
+  const example = name => vocabulary.help(name).meanings.find(item => item.example).example;
+  function compile(name, changes) {
+    const { driver } = streamDriver(changed(...changes));
+    const result = spawnSync('clang', ['-fsyntax-only', '-Wall', '-Wextra', '-I', import.meta.dirname, '-x', 'c', '-'], { encoding: 'utf8', input: driver });
+    assert.equal(result.status, 0, name + result.stderr);
+    assert.equal(result.stderr, '', name);
+  }
+  for (const name of ['state', 'totals', 'tables', 'nodes', 'rules', 'report', 'changes']) compile(name, example(name));
+  compile('expression', [['set', 'rules.poll.when', example('expression')]]);
+  const graph = editable(t, 'crc16.zr');
+  const original = graph.read();
+  for (const name of ['block', 'node']) {
+    graph.edit(...example(name));
+    writeFileSync(graph.file, original);
+  }
+  for (const id of example('id')) findPart(id.startsWith('step.') ? JSON.parse(original) : readAnalyzer(), id);
+  const program = editable(t);
+  for (const name of ['set', 'edit']) {
+    const [, command] = example(name).match(/^zera (.*)$/);
+    const [verb, , ...rest] = command.match(/'[^']*'|\S+/g).map(word => word.replaceAll("'", ''));
+    const result = zera(verb, program.file, ...rest);
+    assert.equal(result.status, 0, result.stderr);
+  }
 });

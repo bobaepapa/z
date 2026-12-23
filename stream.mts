@@ -1,3 +1,5 @@
+import { actions as effects, eventValue, eventValues, events, operators, reportOperators } from './help.mts';
+
 type Expr = { code: string; type: 'bool' | 'u64' | 'text' };
 type Fields = Record<string, unknown>;
 type Table = { keys: [string, 'u64' | 'text'][]; values: string[] };
@@ -36,7 +38,7 @@ function columns(name: string, table: Table, row: string, values: string): Map<s
   return result;
 }
 
-const operators = new Map([
+const symbols = new Map([
   ['add', '+'], ['sub', '-'], ['mul', '*'], ['band', '&'], ['eq', '=='],
   ['ge', '>='], ['and', '&&'], ['or', '||'],
 ]);
@@ -68,9 +70,10 @@ export function streamDriver(program: Fields) {
     if (/^b\d+$/.test(key)) throw Error('Reserved name: ' + key);
     variables.set(key, { code, type: 'u64' });
   }
-  for (const key of ['length', 'slot', 'time', 'lost', 'invalid', 'crcOk']) {
+  for (const [key, { type }] of eventValues) {
+    if (key === 'bN' || type === 'text') continue;
     if (variables.has(key)) throw Error('Reserved name: ' + key);
-    variables.set(key, { code: 'e.' + key, type: key === 'invalid' || key === 'crcOk' ? 'bool' : 'u64' });
+    variables.set(key, { code: 'e.' + key, type });
   }
   if (variables.has('channel')) throw Error('Reserved name: channel');
   let reporting = false;
@@ -129,7 +132,7 @@ export function streamDriver(program: Fields) {
         return { code: local, type: 'u64' };
       }
       if (reporting) fail('Unknown total: ' + value);
-      if (/^b(0|[1-9]\d*)$/.test(value) && Number(value.slice(1)) < 256) {
+      if (eventValue(value) === 'bN') {
         return { code: '((uint64_t)e.bytes[' + value.slice(1) + '])', type: 'u64' };
       }
       if (!Object.hasOwn(nodes, value)) fail('Unknown reference: ' + value);
@@ -148,17 +151,18 @@ export function streamDriver(program: Fields) {
       return { code, type: result.type };
     }
     if (!Array.isArray(value)) fail('Expected expression');
-    const [op, ...args] = value;
+    const [name, ...args] = value;
+    const op = operators.has(name) ? name : undefined;
     if (op === 'not' && args.length === 1) return { code: '(!' + typed(args[0], 'bool') + ')', type: 'bool' };
     const logic = op === 'and' || op === 'or';
-    if (args.length < 2 || (!logic && args.length !== 2)) fail('Invalid arity: ' + op);
+    if (args.length < 2 || (!logic && args.length !== 2)) fail('Invalid arity: ' + name);
     const parts = args.map(arg => typed(arg, logic ? 'bool' : 'u64'));
     if (op === 'max') {
       const [a, b] = parts;
       return { code: '(' + a + ' > ' + b + ' ? ' + a + ' : ' + b + ')', type: 'u64' };
     }
-    const symbol = operators.get(op);
-    if (!symbol) fail('Unknown operator: ' + op);
+    const symbol = symbols.get(op);
+    if (!symbol) fail('Unknown operator: ' + name);
     return { code: '(' + parts.join(' ' + symbol + ' ') + ')', type: logic || op === 'eq' || op === 'ge' ? 'bool' : 'u64' };
   }
   function typed(value: unknown, type: Expr['type']): string {
@@ -169,8 +173,8 @@ export function streamDriver(program: Fields) {
   for (const key of names(Object.keys(nodes), 'nodes')) {
     if (variables.has(key) || key === 'channel' || /^b\d+$/.test(key)) throw Error('Reserved name: ' + key);
   }
-  const conditions = new Map(['gap', 'poll', 'broken', 'silence', 'tx', 'rx'].map(kind => [kind, 'e.kind == ' + kind.toUpperCase()]));
-  conditions.set('frame', '(e.kind == TX || e.kind == RX)');
+  const conditions = new Map([...events.keys()].map(kind =>
+    [kind, kind === 'frame' ? '(e.kind == TX || e.kind == RX)' : 'e.kind == ' + kind.toUpperCase()]));
   const actions: string[] = [];
   function updateTable(name: string, table: Table, update: unknown) {
     if (!exact(update, ['key', 'set'])) fail('Expected exactly key and set: ' + name);
@@ -180,8 +184,9 @@ export function streamDriver(program: Fields) {
     }
     const keyValues = table.keys.map(([column, type], i) => {
       if (type === 'u64') return '{.number = ' + typed(key[i], 'u64') + '}';
-      if (key[i] !== 'channel') fail('Expected channel: ' + name + '.' + column);
-      return '{.text = e.channel}';
+      const source = eventValue(key[i]);
+      if (!source || eventValues.get(source)!.type !== 'text') fail('Expected channel: ' + name + '.' + column);
+      return '{.text = e.' + source + '}';
     });
     if (!object(set)) fail('Expected object: ' + name + '.set');
     const assignments = Object.entries(set);
@@ -205,7 +210,7 @@ export function streamDriver(program: Fields) {
     const kind = rule.on;
     const effect = Object.hasOwn(rule, 'then') ? rule.then : 'stop';
     if (typeof kind !== 'string' || !conditions.has(kind)) fail('Unknown event kind: ' + JSON.stringify(kind));
-    if (typeof effect !== 'string' || !['stop', 'continue', 'reset', 'diagnose'].includes(effect)) fail('Invalid rule action');
+    if (typeof effect !== 'string' || !effects.has(effect)) fail('Invalid rule action');
     if (!object(rule.set)) fail('Expected object: set');
     actions.push('  if (' + conditions.get(kind) + ' && ' + typed(rule.when, 'bool') + ') {');
     for (const [key, value] of Object.entries(rule.set)) {
@@ -230,11 +235,15 @@ export function streamDriver(program: Fields) {
   reporting = true;
   variables.clear();
   for (const key of totals) variables.set(key, { code: 't_' + key, type: 'u64' });
+  function reportOperator(value: unknown): unknown {
+    return Array.isArray(value) && reportOperators.has(value[0]) ? value[0] : undefined;
+  }
   function printField(value: unknown, indent: string) {
-    if (Array.isArray(value) && ['ratio', 'when'].includes(value[0]) && value.length === 3) {
+    const op = reportOperator(value);
+    if (Array.isArray(value) && (op === 'ratio' || op === 'when') && value.length === 3) {
       const a = typed(value[1], 'u64');
       const b = typed(value[2], 'u64');
-      if (value[0] === 'ratio') lines.push(indent + 'if (' + b + ') put_ratio((double)' + a + ' / ' + b + ');');
+      if (op === 'ratio') lines.push(indent + 'if (' + b + ') put_ratio((double)' + a + ' / ' + b + ');');
       else lines.push(indent + 'if (' + a + ') printf("%" PRIu64, (uint64_t)' + b + ');');
       lines.push(indent + 'else fputs("null", stdout);');
       return;
@@ -255,7 +264,7 @@ export function streamDriver(program: Fields) {
     let comma = '';
     for (const [key, field] of Object.entries(rowFields)) {
       location = caller + '.' + key;
-      if (Array.isArray(field) && field[0] === 'rows') fail('rows cannot be nested');
+      if (reportOperator(field) === 'rows') fail('rows cannot be nested');
       lines.push('    fputs(' + JSON.stringify(comma + '"' + key + '":') + ', stdout);');
       comma = ',';
       printField(field, '    ');
@@ -270,7 +279,7 @@ export function streamDriver(program: Fields) {
     const value = report[key];
     lines.push('  fputs(' + JSON.stringify(comma + '"' + key + '":') + ', stdout);');
     comma = ',';
-    if (Array.isArray(value) && value[0] === 'rows') printRows(value);
+    if (Array.isArray(value) && reportOperator(value) === 'rows') printRows(value);
     else printField(value, '  ');
   }
   lines.push('  puts("}");', '}');

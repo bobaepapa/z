@@ -1,7 +1,7 @@
 # Zera
 
-**A programming language written and edited by AI agents, not by hand.**
-(AI 에이전트가 작성하고 수정하는 프로그래밍 언어)
+**A programming language designed for AI agents to understand instantly.**
+(AI 에이전트가 맥락을 즉시 파악하도록 설계한 프로그래밍 언어)
 
 [![Linux](https://github.com/bobaepapa/zera/actions/workflows/linux.yml/badge.svg)](https://github.com/bobaepapa/zera/actions/workflows/linux.yml) · Alpha · [MIT](LICENSE)
 
@@ -15,10 +15,11 @@ Programming languages today are like the first AlphaGo: built on human experienc
 
 ## Why Zera
 
-Human-friendly syntax and reusable abstractions save people typing and rewriting. If an agent does the writing, the costs change.
+Existing languages evolved for people. Portability, protection from human mistakes and reuse save human effort, often at some cost in productivity or performance. Agents have a different strength: they take in context far faster than people, as long as it reaches them directly. **Zera is designed to deliver that context instantly.**
 
 | When people write code | When agents write code |
 |---|---|
+| Context is learned once and remembered | Context is rebuilt in every new session |
 | Typing and remembering syntax is expensive | Reading and writing tokens is expensive |
 | One portable implementation saves effort | Generating one per target may be cheap |
 | Errors are explained in prose | Errors should name the exact node to fix |
@@ -36,13 +37,13 @@ Zera tests whether a language designed for the right-hand column is actually bet
 
 ## Goals
 
-**The main design goal is context with minimal parsing.** Only agents work in Zera, so an agent should understand a part and what depends on it from one small query, without reading the rest of the program. Every later stage has to keep this true.
+**The main goal is instant context.** From one small query, an agent should learn what a part does, when it runs, what it uses and what a change affects, without parsing the rest of the program. The other goals follow from this one, and every later stage has to keep it true.
 
 The first adoption goal is to replace existing languages with Zera in two areas: **systems programming** and **backend development**.
 
 | Goal | How we measure it |
 |---|---|
-| Context with minimal parsing | Tokens and lookups needed before the first correct edit |
+| **Instant context** | Tokens and lookups needed before the first correct edit, including documentation |
 | Cheaper edits | Tokens, retries and time to finish one verified change |
 | Cheaper fixes | Whether an error gives the location and, where possible, a failing input |
 | Fast programs | Run time and peak memory on the real target |
@@ -55,7 +56,8 @@ The aim is practical: replace existing languages early, one real workload at a t
 | Part | Status |
 |---|---|
 | Editing by ID | Read, add, replace or remove any part of a program, including rules, tables and reports. Several changes can be applied together. Types, references and cycles are checked before saving. |
-| Context by ID | `context` returns one part, the definitions it uses and the IDs that use it. |
+| Context by ID | `context` returns one part, the definitions it uses, the rules that run before and after it, the meaning of its built-in names and what a change affects, including across files. |
+| Built-in help | `help` explains every built-in name, how to write each part and how to write a list of changes. |
 | CRC-16 program | [crc16.zr](crc16.zr) runs in the interpreter or as a native binary built through LLVM IR. |
 | Log analyzer | [analyzer.zr](analyzer.zr) matches Modbus RTU requests with responses and reports errors and latency. |
 | Reference | [analyze.mts](analyze.mts) implements the same analyzer in TypeScript. Tests compare the two. |
@@ -63,7 +65,8 @@ The aim is practical: replace existing languages early, one real workload at a t
 **Current limits**
 
 - The [edit commands](docs/design.md#edit-commands--수정-명령) cannot rename a part together with its references.
-- [`context`](docs/design.md#context--맥락-조회) does not show rule order or references between files.
+- [`context`](docs/design.md#context--맥락-조회) shows what a part does, but not why it was written that way. A program has no place for descriptions.
+- On a small program, one `context` result can be close to the size of the whole file. Larger programs have not been measured.
 - [Keyed tables](docs/design.md#keyed-tables--키별-표) hold only u64 values, and their rows cannot be removed before the end of the file.
 - The log parser is handwritten C, and the compiler is written in TypeScript.
 - Tests use synthetic logs. Field captures and Linux performance have not been measured.
@@ -83,7 +86,8 @@ git clone https://github.com/bobaepapa/zera.git && cd zera
 # List IDs, read one node, edit a copy
 ./zera get crc16.zr
 ./zera get crc16.zr step.poly                # {"id":"step.poly","type":"u16","instruction":["u16",40961]}
-./zera context crc16.zr step.shifted         # the node, what it uses and what uses it
+./zera context crc16.zr step.shifted         # the node, what it uses, what uses it and what its names mean
+./zera help                                  # every name; add one, such as shr, to explain it
 cp crc16.zr demo.zr
 ./zera set demo.zr main.seed '["u16",0]'
 ./zera edit demo.zr '[["add","main.zero",["u16",0]],["set","main.result",["fold","input","zero","update"]],["remove","main.seed"]]'
@@ -117,20 +121,24 @@ Each stage has an exit condition. The next stage starts only when it is met.
 |---|---|---|
 | **0. Alpha** ✅ | Graph checks, interpreter, native build, log analyzer | Native and TypeScript analyzers agree on the test suite |
 | **1. Editable language** ✅ | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be added to `analyzer.zr` with the edit commands alone, with no compiler or runtime change |
-| **2. Edit-cost experiment** ← next | The same change requests given to agents in Zera and TypeScript | Results are published, including failures, and we decide whether to continue, redesign or stop |
-| **3. Systems programming** | Replay of sanitized field logs, Linux benchmarks, long-running input | Results match independently labeled logs and memory stays bounded |
-| **4. Backend development** | A live monitoring service using the same rules | Live and replayed results match, including after reconnects and overload |
-| **5. Self-hosting** | The Zera compiler written in Zera | The compiler builds itself and passes the same tests |
+| **2. Complete context** ✅ | A wider `context` and a `help` command ([design](docs/design.md#context--맥락-조회)) | An agent in a new session makes three changes chosen in advance correctly, using only `zera` commands and without reading `.zr` files, documentation or compiler and runtime source |
+| **3. Edit-cost experiment** ← next | The same change requests given to agents in Zera and TypeScript, on a small program as a baseline and on a larger one split across files | Results are published, including failures, and we decide whether to continue, redesign or stop |
+| **4. Systems programming** | Replay of sanitized field logs, Linux benchmarks, long-running input | Results match independently labeled logs and memory stays bounded |
+| **5. Backend development** | A live monitoring service using the same rules | Live and replayed results match, including after reconnects and overload |
+| **6. Self-hosting** | The Zera compiler written in Zera | The compiler builds itself and passes the same tests |
 
 **Every stage keeps context cheap.** A new language feature is finished only when its parts have IDs, `context` reports their references, and tests cover both. The [context rules](docs/design.md#context--맥락-조회) give the details.
 
-### Stages 1 and 2, step by step
+### Stages 1 to 3, step by step
 
 1. **Add keyed tables.** ✅ Let a program store and report values by a key such as channel and device address.
 2. **Complete the edit commands.** ✅ Support adding, removing and editing every part of a program by ID, including rules, state, totals, tables and reports.
-3. **Write the experiment down first.** Fix the change requests, hidden tests, token accounting and decision thresholds before any run. Count the tokens and lookups spent on gathering context separately from the edit. Include changes that stage 1 was not designed around.
-4. **Run it fairly.** Use the same model, tools, time limit and starting commit. Use a fresh session for each run, alternate the order and repeat.
-5. **Decide.** Count compiler and runtime changes as part of Zera's cost, and compare only correct results.
+3. **Complete `context`.** ✅ Show rule order, indirect references, references between files and the meaning of built-in names. Add `zera help` for the vocabulary and the format of each part.
+4. **Check it in a new session.** ✅ Three changes chosen before the work started were all made correctly, but each session read every rule and more text than the program holds. They also read the sample log outside `zera`, which the test rule did not allow. The [results](docs/progress.md#stage-2-results--2단계-결과) give the details.
+5. **Split a program into files.** Design this first in stage 3, because only the `checksum` graph can be a separate file today. A single small file can simply be read whole, so it does not show the cost of parsing several files.
+6. **Write the experiment down first.** Fix the change requests, hidden tests, token accounting and decision thresholds before any run. Count the tokens and lookups spent on gathering context separately from the edit. Include changes that stage 1 was not designed around.
+7. **Run it fairly.** Use the same model, tools, time limit and starting commit. Use a fresh session for each run, alternate the order and repeat.
+8. **Decide.** Count compiler and runtime changes as part of Zera's cost, and compare only correct results.
 
 ## Learn more
 

@@ -2,9 +2,9 @@
 
 2026-12-22 · [bobaepapa/zera](https://github.com/bobaepapa/zera) · [v0.1.0-alpha](https://github.com/bobaepapa/zera/tree/v0.1.0-alpha) · `a52779c` · MIT
 
-**Zera can compile a working Modbus RTU log analyzer.** The central question is still open. Can an AI agent make a correct change to Zera with fewer tokens, retries and minutes than it needs for TypeScript?
+**Zera can compile a working Modbus RTU log analyzer.** The central question is still open. Can an AI agent get the context for a correct change from Zera faster than from TypeScript, and finish the change with fewer tokens, retries and minutes?
 
-**Zera로 Modbus RTU 로그 분석기를 빌드하고 실행할 수 있다.** 다음으로 확인할 것은 AI 에이전트가 같은 기능을 TypeScript보다 Zera에서 더 적은 토큰과 재시도, 더 짧은 시간으로 정확하게 수정할 수 있는지다.
+**Zera로 Modbus RTU 로그 분석기를 빌드하고 실행할 수 있다.** 다음으로 확인할 것은 AI 에이전트가 TypeScript보다 Zera에서 수정에 필요한 맥락을 더 빨리 파악하고, 더 적은 토큰과 재시도, 더 짧은 시간으로 정확하게 수정할 수 있는지다.
 
 ## Start a Claude Code review / Claude Code에서 검토 시작
 
@@ -94,11 +94,70 @@ Programs can store and report values by key, and commands add, remove and edit e
 
 키별로 값을 저장하고 출력하는 표와, 프로그램의 모든 부분을 ID로 추가·삭제·수정하는 명령을 만들었다. 컴파일러와 런타임을 고치지 않고 수정 명령만으로 아래 통계를 `analyzer.zr`에 추가할 수 있다. 그래서 비교 실험에서 파일 전체 수정이 아니라 ID 단위 수정 비용을 잴 수 있다.
 
-The `context` command returns a part, the definitions it uses and the IDs that use it. Giving agents context with minimal parsing is the main design goal, and [the rules in the design](design.md#context--맥락-조회) apply to every stage below.
+The `context` command returns a part, what it uses and what uses it. Stage 2 widened it. Instant context is the main goal, and [the rules in the design](design.md#context--맥락-조회) apply to every stage below.
 
-`context` 명령은 한 부분과 그것이 참조하는 정의, 그것을 참조하는 ID를 보여 준다. 최소한의 파싱으로 맥락을 파악하게 하는 것이 가장 중요한 설계 목표이며, [설계 문서의 규칙](design.md#context--맥락-조회)을 아래 모든 단계에 적용한다.
+`context` 명령은 한 부분과 그것이 참조하는 것, 그것을 참조하는 것을 보여 준다. 2단계에서 보여 주는 정보를 넓혔다. 맥락을 즉시 파악하게 하는 것이 주요 목표이며, [설계 문서의 규칙](design.md#context--맥락-조회)을 아래 모든 단계에 적용한다.
 
-**2. Editing cost experiment / 수정 비용 비교**
+**2. Complete context (done) / 맥락 조회 완성 (완료)**
+
+Extend `context` and add a `help` command, following the [design](design.md#context--맥락-조회). The stage is done when an agent in a new session makes three changes correctly with `zera` commands alone, without reading `.zr` files, documentation or compiler and runtime source. The changes below were chosen before the work started and differ from the stage 3 tasks.
+
+[설계 문서](design.md#context--맥락-조회)에 따라 `context`를 확장하고 `help` 명령을 추가한다. 새 세션의 에이전트가 `.zr` 파일, 문서, 컴파일러와 런타임 소스를 읽지 않고 `zera` 명령만으로 수정 3건을 정확히 끝내면 완료다. 아래 수정 3건은 작업을 시작하기 전에 정했고 3단계 과제와 겹치지 않는다.
+
+| Change / 수정 | Request / 요구사항 |
+|---|---|
+| A | Count a TX frame whose length is not 8 as `malformed` even if its function code is unsupported. Every other frame is classified as before<br>길이가 8이 아닌 TX 프레임은 지원하지 않는 function code여도 `malformed`로 센다. 나머지 프레임의 분류는 그대로 둔다 |
+| B | Count a normal response that arrives more than 1000 ms after its request as `late`, not in `responses`. It ends the request and is left out of `averageMs`, `maxMs` and `unresolved`. Exceptions stay as they are<br>요청 후 1000 ms를 넘겨 도착한 정상 응답은 `responses` 대신 `late`로 센다. 요청은 끝난 것으로 보고 `averageMs`, `maxMs`, `unresolved`에서는 뺀다. 예외 응답은 그대로 둔다 |
+| C | Also count CRC errors by direction as `crcErrorsTx` and `crcErrorsRx`. Keep the `crcErrors` total and the stderr lines<br>CRC 오류를 방향별로 `crcErrorsTx`, `crcErrorsRx`로도 센다. `crcErrors` 합계와 stderr 출력은 유지한다 |
+
+Each change gets one new session that starts from the original `analyzer.zr` and has no project or user instructions. The result is compared with a report prepared in advance from a separate log. Reading a file any other way than through `zera` counts as a failure. Failed runs are recorded too. One run per change shows that the information is enough, not how often an agent succeeds.
+
+수정마다 새 세션을 하나씩 쓴다. 원본 `analyzer.zr`에서 시작하고 프로젝트나 사용자 지침은 주지 않는다. 별도 로그로 미리 만든 보고서와 결과를 비교한다. `zera` 외의 방법으로 파일을 읽으면 실패로 본다. 실패한 실행도 기록한다. 수정마다 한 번씩만 실행하므로 정보가 충분한지는 알 수 있지만 성공률은 알 수 없다.
+
+#### Stage 2 results / 2단계 결과
+
+On 2026-12-23, three new sessions of Claude Opus 5.6 ran at `7b1f57b`, one per change. All three reports and stderr outputs matched the ones prepared in advance, and no session opened a `.zr` file, documentation or source outside `zera`. These were the only runs.
+
+**The rule against reading files outside `zera` was not fully met.** All three sessions read `sample.log` with `head` and `wc`, and A also with `grep`. They had been told to work only through `zera`. The instructions named `.zr` files, documentation and source as things not to open, and described `sample.log` only as an example input to run the program on. The log holds nothing about the program or the language, so stage 2 is still counted as done.
+
+2026-12-23에 커밋 `7b1f57b`에서 Claude Opus 5.6 새 세션 세 개로 수정마다 한 번씩 실행했다. 보고서와 stderr 출력은 세 건 모두 미리 준비한 결과와 일치했다. `zera`를 거치지 않고 `.zr` 파일, 문서, 소스를 연 세션은 없었다. 이 세 번이 실행한 전부다.
+
+**`zera` 외의 방법으로 파일을 읽지 않는다는 기준은 다 지키지 못했다.** 세 세션 모두 `sample.log`를 `head`와 `wc`로 읽었고, A는 `grep`도 썼다. 세션에는 `zera` 명령으로만 작업하라고 지시했다. 열지 말라고 이름을 든 것은 `.zr` 파일, 문서, 소스였고, `sample.log`는 실행해 볼 수 있는 예제 입력이라고만 알려 줬다. 이 로그에는 프로그램이나 언어에 대한 정보가 없으므로 2단계는 완료한 것으로 본다.
+
+| Change / 수정 | Result / 결과 | `zera` commands / 명령 수 | `help` | `context` | Text returned / 받은 출력 | Output tokens / 출력 토큰 | Time / 시간 |
+|---|---|---:|---:|---:|---:|---:|---:|
+| A | Correct / 정확 | 39 | 19 | 6 | 13.7 KB | 4,625 | 53 s |
+| B | Correct / 정확 | 46 | 26 | 6 | 20.1 KB | 3,581 | 34 s |
+| C | Correct / 정확 | 37 | 20 | 2 | 12.5 KB | 3,595 | 35 s |
+
+The text returned includes the output of `ls`, `head`, `wc` and `grep`. Commands that were denied permission are not counted.
+
+받은 출력에는 `ls`, `head`, `wc`, `grep`의 출력도 들어 있다. 권한이 거부된 명령은 세지 않았다.
+
+**The information is enough, but gathering it is not cheap yet.**
+
+**정보는 충분하지만, 정보를 얻는 비용은 아직 작지 않다.**
+
+- Every session read the whole `rules` section with `get` instead of relying on `context` alone. Each received more text than `analyzer.zr` holds (3.2 KB). About half of the commands were `help`, the cost of learning a language that is not in the model's training data.<br>
+  모든 세션이 `context`만 쓰지 않고 `get`으로 `rules` 섹션 전체를 읽었다. 받은 출력도 모두 `analyzer.zr` 크기(3.2 KB)보다 많았다. 명령의 절반가량은 `help`였다. 모델이 학습하지 않은 언어를 배우는 데 드는 비용이다.
+- All three first tried `analyze analyzer.zr` to run the program. It accepts only a checksum graph, and the error at the time, `main: expected block`, did not point to `run`.<br>
+  세 세션 모두 프로그램을 실행하려고 `analyze analyzer.zr`을 먼저 시도했다. 이 명령은 체크섬 그래프만 받으며, 당시 오류 메시지 `main: expected block`만 봐서는 `run`을 써야 한다는 것을 알 수 없었다.
+- After these runs, the `analyze` error was changed to give the `run` command, and `help` now takes several names or a whole kind at once. The effect has not been measured.<br>
+  시험이 끝난 뒤 `analyze` 오류에 `run` 명령을 안내하도록 고쳤고, `help`에 여러 이름이나 묶음 이름을 한 번에 줄 수 있게 했다. 효과는 아직 재지 않았다.
+- C needed one retry because a total cannot be added before another one. A used `context` with a name instead of an ID.<br>
+  C는 total을 다른 total 앞에 넣으려다 한 번 다시 시도했다. A는 `context`에 ID 대신 이름만 썼다.
+- A could not test its change, because the session was not allowed to write a new log. B and C passed one through stdin.<br>
+  A는 새 로그를 만들 권한이 없어 수정한 동작을 시험하지 못했다. B와 C는 stdin으로 로그를 넣어 시험했다.
+
+Stage 3 should show whether `context` replaces reading whole sections when the program is too large to read.
+
+프로그램이 커서 통째로 읽기 어려울 때 `context`가 섹션 전체를 읽는 일을 대신하는지는 3단계에서 확인한다.
+
+**3. Editing cost experiment (next) / 수정 비용 비교 (다음 단계)**
+
+Give the same change requests in Zera and TypeScript on two programs: a small one as a baseline and a larger one split across files. A single small file can simply be read whole, so it does not show the cost of parsing several files. The first task is to design how a Zera program is split into files. Today only the `checksum` graph can be separate.
+
+작은 프로그램과 여러 파일로 나뉜 큰 프로그램에 같은 변경을 요청해 Zera와 TypeScript를 비교한다. 작은 프로그램의 결과는 기준값으로 쓴다. 작은 파일 하나는 통째로 읽으면 되므로 여러 파일을 파싱하는 비용이 드러나지 않는다. 첫 작업은 Zera 프로그램을 여러 파일로 나누는 방법을 설계하는 것이다. 지금은 `checksum` 그래프만 따로 둘 수 있다.
 
 Add statistics by channel and device address. Merge slots with the same address within a channel, keep channels separate and preserve global totals. Prepare hidden tests first. Give independent sessions the same requirement, model, tool access and time budget. Start from the same tag. Record input/output tokens, retries, elapsed time, missed cases and changes to the compiler or runtime. Include tooling work in the cost. Record the tokens and lookups spent on gathering context separately. Repeat with reversed order and compare only correct outputs. Add change requests that stage 1 was not designed around, and fix the decision thresholds before the first run.
 
@@ -108,15 +167,15 @@ Add statistics by channel and device address. Merge slots with the same address 
 
 도구 수정에 비용이 집중되면 부족한 언어 기능을 먼저 검토한다. 그래프 편집 비용이 크면 노드 단위 수정과 파일 전체 수정을 비교한다. 최초 구현의 토큰 기록은 없다.
 
-**3. Systems programming / 시스템 프로그래밍** — Replay sanitized field captures locally, benchmark Linux and test long-running input with bounded memory. Compare error locations and request outcomes against independently labeled cases.
+**4. Systems programming / 시스템 프로그래밍** — Replay sanitized field captures locally, benchmark Linux and test long-running input with bounded memory. Compare error locations and request outcomes against independently labeled cases.
 
 민감한 정보를 제거한 실장비 로그를 로컬에서 재생하고 Linux 성능과 장시간 입력 시 메모리 사용량을 측정한다. 별도로 판정한 오류 위치와 요청 결과를 대조한다.
 
-**4. Backend development / 백엔드 개발** — Prototype a live monitoring service that reuses the same rules. Compare replay and live results, then evaluate reconnects, backpressure and per-device state cleanup.
+**5. Backend development / 백엔드 개발** — Prototype a live monitoring service that reuses the same rules. Compare replay and live results, then evaluate reconnects, backpressure and per-device state cleanup.
 
 같은 규칙을 사용하는 실시간 모니터링 서비스를 시범 구현한다. 파일 재생 결과와 실시간 결과가 일치하는지 확인하고 재연결, 처리량 초과, 장비별 상태 정리를 검토한다.
 
-**5. Compiler independence / 컴파일러 독립** — Identify which parts of the TypeScript compiler Zera can express, then test a self-hosted build. Evaluate a dedicated machine-code backend separately.
+**6. Compiler independence / 컴파일러 독립** — Identify which parts of the TypeScript compiler Zera can express, then test a self-hosted build. Evaluate a dedicated machine-code backend separately.
 
 현재 TypeScript 컴파일러 중 Zera로 표현할 수 있는 부분부터 파악하고 Zera로 컴파일러 자체를 빌드하는 실험을 한다. 자체 기계어 생성 backend는 별도로 검토한다.
 

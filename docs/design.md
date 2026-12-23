@@ -1,35 +1,45 @@
 # A programming language for AI agents · AI 에이전트를 위한 프로그래밍 언어
 
-**AI agents write and edit Zera programs.** We reconsider familiar syntax, abstractions and conventions by measuring how efficiently agents work and how well the generated programs run.
+**Zera is designed for AI agents to understand instantly.** Agents write and edit every program. One small query should give an agent the context it needs for a correct change, without parsing the files around it.
 
-**이 언어의 작성자와 수정자는 AI 에이전트다.** 사람이 손으로 코드를 쓰고 고치기 편해야 한다는 제약을 두지 않는다. 사람이 겪는 실수를 줄이려고 도입한 문법, 추상화, 개발 관례도 다시 검토한다. 사람에게 익숙한 표현이든 낯선 표현이든, 에이전트의 작업 효율과 생성된 프로그램의 실행 성능을 기준으로 선택한다.
+**Zera는 AI 에이전트가 맥락을 즉시 파악하도록 설계한 언어다.** 프로그램은 모두 에이전트가 작성하고 수정한다. 작은 조회 한 번으로 올바른 수정에 필요한 맥락을 얻고, 주변 파일을 파싱하지 않아도 되게 하는 것이 목적이다.
 
 ## Motivation · 취지
 
-If an agent can cheaply generate a different implementation for each target, how much runtime overhead is it worth paying for a single portable implementation?
+**Existing languages make an agent rebuild context by parsing files.** To change one function, it follows imports to types, helpers and configuration, then searches for callers. It opens many files to use a few lines from each, and repeats much of this in a new session.
 
-AI 에이전트가 소프트웨어를 작성하고 수정한다면 어떤 언어가 효율적일까? 사람에게는 구현을 한 번 작성해서 여러 환경에서 재사용할 수 있다는 점이 언어를 고르는 중요한 이유다. 에이전트가 타깃별 구현을 적은 비용으로 만들 수 있다면, 같은 장점에 어느 정도의 실행 비용을 지불할지도 달라진다.
+**기존 언어에서는 에이전트가 여러 파일을 파싱해 맥락을 다시 만들어야 한다.** 함수 하나를 고치려면 import를 따라 타입, 보조 함수, 설정을 찾고, 그 함수를 호출하는 곳도 검색한다. 파일마다 몇 줄만 필요한데도 여러 파일을 열어야 하고, 세션이 바뀌면 같은 일을 대부분 반복한다.
 
-A single JAR can run wherever a compatible JVM is available. Target-specific builds may reduce startup time and memory use, but each change requires checking equivalent behavior across targets. We measure the cost of taking a requirement through implementation, revision, verification and execution, independent of organizational policy and legacy code.
+**Those languages evolved for people.** Portability, protection from human mistakes and reuse save human effort, and each can cost productivity or performance. A portable runtime adds startup time and memory. Layers built for reuse spread one behavior across many files.
 
-예를 들어 Java는 호환되는 JVM이 있는 환경에 같은 JAR를 배포할 수 있다. 타깃별 코드를 생성하면 JVM의 시작 시간과 메모리 비용을 줄일 여지가 있다. 대신 요구사항이 바뀔 때마다 타깃별 결과가 같은 동작을 하는지 확인해야 한다. 이 프로젝트에서는 회사 정책이나 기존 코드에 맞춰야 하는 사정은 제외하고, **요구사항 하나를 작성하고 변경하고 검증해서 타깃에서 실행하기까지 드는 비용**을 기준으로 언어를 설계한다.
+**기존 언어는 사람에게 맞춰 발전했다.** 이식성, 실수 방지, 재사용성은 사람의 수고를 줄여 주지만 생산성이나 성능을 희생할 수 있다. 이식성을 위한 런타임은 시작 시간과 메모리를 더 쓴다. 재사용을 위해 나눈 계층은 동작 하나를 여러 파일에 흩어 놓는다.
+
+**Agents have a different strength.** They take in context far faster than people, as long as it reaches them directly. Zera is therefore designed around delivering that context, and reconsiders each human-oriented feature by what it costs an agent and the running program.
+
+**에이전트의 강점은 다르다.** 필요한 정보가 바로 주어지면 사람보다 훨씬 빠르게 맥락을 파악한다. 그래서 Zera는 맥락을 바로 전달하는 것을 중심으로 설계하고, 사람을 위해 만든 기능은 에이전트의 작업 비용과 실행 성능을 기준으로 다시 검토한다.
 
 ## Goals · 목표
 
-**The main design goal is context with minimal parsing.** Only agents work in Zera, so one small query should show a part, what it uses and what uses it. We measure the tokens and lookups needed before the first correct edit.
+**The main goal is instant context.** From one small query, an agent should learn what a part does, when it runs, what it uses and what a change affects. We measure the tokens and lookups needed before the first correct edit, including any documentation the agent has to read.
 
-**가장 중요한 설계 목표는 최소한의 파싱으로 맥락을 파악하게 하는 것이다.** Zera는 에이전트만 작업하는 언어이므로, 작은 조회 한 번으로 해당 부분과 그것이 참조하는 정의, 그것을 참조하는 곳을 알 수 있어야 한다. 첫 번째 올바른 수정을 하기 전까지 쓴 토큰 수와 조회 횟수를 측정한다.
+**주요 목표는 맥락을 즉시 파악하게 하는 것이다.** 작은 조회 한 번으로 그 부분이 무엇을 하는지, 언제 실행되는지, 무엇을 참조하는지, 바꾸면 어디에 영향이 가는지 알 수 있어야 한다. 첫 번째 올바른 수정을 하기 전까지 쓴 토큰 수와 조회 횟수를 측정하며, 에이전트가 읽어야 하는 문서도 포함한다.
 
-**The first adoption goal is to replace existing languages with Zera for systems programming and backend development.** We’ll evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that receives and analyzes traffic in real time. For each workload, we’ll compare the cost of changing the program and the resources it uses at runtime.
+The other goals follow from it. When one conflicts with instant context, instant context wins unless measurements show otherwise.
 
-**첫 도입 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Zera로 대체하는 것이다.** 시스템 프로그래밍에서는 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발에서는 통신 데이터를 실시간으로 받아 분석하는 서비스로 평가한다. 두 과제 모두 프로그램을 수정하는 데 드는 비용과 실행 시간, 메모리 사용량을 기존 언어로 만든 구현과 비교한다.
+나머지 목표는 여기에서 나온다. 맥락 파악과 충돌하면 측정 결과가 다르게 나오지 않는 한 맥락 파악을 우선한다.
 
-- **Reduce editing costs.** For implementations that meet the same criteria, measure tokens read and written, retries and time to verification for one change.<br>
-  **에이전트가 프로그램을 작성하고 수정하는 비용을 줄인다.** 같은 동작 조건을 만족하는 구현끼리 비교한다. 요구사항 변경 한 건을 끝낼 때까지 에이전트가 읽고 쓴 토큰 수, 재시도 횟수, 검증까지 걸린 시간을 측정한다.
-- **Make errors cheaper to fix.** Report the failed rule and location, plus a reproducing input or path when possible. Let the agent rerun the same check after editing.<br>
-  **에이전트가 오류를 찾아 고치는 비용을 줄인다.** 검사기는 위반한 규칙과 위치를 알려주고, 가능하면 그 오류가 발생하는 입력이나 실행 경로도 돌려준다. 에이전트가 수정한 뒤에는 같은 조건을 다시 검사할 수 있어야 한다.
-- **Reuse behavioral requirements across targets.** Define shared checks once and run them on each target. Evaluate runtime and memory on actual hardware alongside development costs.<br>
-  **타깃별 구현에서 동작 조건을 재사용한다.** 공통으로 지켜야 할 동작을 한 곳에 적고 각 타깃에서 확인한다. 실행 시간과 메모리 사용량은 실제 타깃에서 측정해, 개발 과정에서 절약한 비용과 함께 평가한다.
+- **Cheaper changes.** Measure tokens read and written, retries and time to finish one verified change.<br>
+  **수정 비용을 줄인다.** 변경 한 건을 검증까지 마치는 데 든 토큰 수, 재시도 횟수, 시간을 측정한다.
+- **Cheaper fixes.** An error is context too. It names the failed rule and location, plus a reproducing input or path when possible.<br>
+  **오류를 고치는 비용을 줄인다.** 오류 메시지도 맥락이다. 위반한 규칙과 위치를 알려 주고, 가능하면 오류가 발생하는 입력이나 실행 경로도 보여 준다.
+- **No runtime cost for human convenience.** Generate code for each target instead of paying for a portable runtime. Measure run time and memory on the real target.<br>
+  **사람의 편의를 위해 실행 성능을 희생하지 않는다.** 이식성을 위한 런타임을 두는 대신 타깃별 코드를 생성한다. 실행 시간과 메모리 사용량은 실제 타깃에서 측정한다.
+- **Same behavior on every target.** Generating code per target is safe only if the results agree, so define shared checks once and run them everywhere.<br>
+  **모든 타깃에서 같은 동작을 확인한다.** 타깃별로 코드를 생성하려면 결과가 같아야 하므로, 공통 검사를 한 곳에 적고 모든 타깃에서 실행한다.
+
+**The first adoption goal is to replace existing languages with Zera for systems programming and backend development.** We evaluate systems programming with a Linux CLI that processes captured traffic, then backend development with a service that analyzes traffic in real time. Each is compared with an implementation in an existing language.
+
+**첫 도입 목표는 시스템 프로그래밍과 백엔드 개발에서 기존 언어를 Zera로 대체하는 것이다.** 시스템 프로그래밍은 저장된 통신 로그를 처리하는 Linux CLI로, 백엔드 개발은 통신 데이터를 실시간으로 분석하는 서비스로 평가한다. 두 과제 모두 기존 언어로 만든 구현과 비교한다.
 
 ## Zera v0.1
 
@@ -153,24 +163,24 @@ With these entries added to the analyzer, the [sample log](../examples/sample.lo
 
 **Not covered yet · 아직 정하지 않은 것**
 
-- Removing rows before the end of the file. The live monitoring service in stage 4 will need it.<br>
-  파일이 끝나기 전에 행을 지우는 방법. 4단계의 실시간 모니터링 서비스에서 필요하다.
+- Removing rows before the end of the file. The live monitoring service in stage 5 will need it.<br>
+  파일이 끝나기 전에 행을 지우는 방법. 5단계의 실시간 모니터링 서비스에서 필요하다.
 
 ### Context · 맥락 조회
 
-`context file id` answers the two questions an agent has before an edit: what does this part depend on, and what will a change affect?
+`context file id` answers the questions an agent has before an edit: what does this part depend on, when does it run, what do its built-in names mean, and what will a change affect?
 
-`context file id`는 수정하기 전에 알아야 할 두 가지, 즉 이 부분이 무엇에 의존하는지와 바꾸면 어디에 영향이 가는지를 한 번에 보여 준다.
+`context file id`는 수정하기 전에 알아야 할 것, 즉 이 부분이 무엇에 의존하는지, 언제 실행되는지, 기본 제공 이름이 무슨 뜻인지, 바꾸면 어디에 영향이 가는지를 한 번에 보여 준다.
 
 ```console
 $ ./zera context crc16.zr step.feedback
-{"id":"step.feedback","type":"u16","instruction":["xor","shifted","poly"],"uses":[{"id":"step.shifted","type":"u16","instruction":["shr","acc",1]},{"id":"step.poly","type":"u16","instruction":["u16",40961]}],"usedBy":["step.result"]}
+{"id":"step.feedback","type":"u16","instruction":["xor","shifted","poly"],"uses":[{"id":"step.shifted","type":"u16","instruction":["shr","acc",1]},{"id":"step.poly","type":"u16","instruction":["u16",40961]}],"usedBy":["step.result"],"affects":["main.result","analyzer.zr:rules.crc.when"],"terms":{"shr":"shift right by a constant 0 to 15 bits, filling with 0","acc":"value carried between iterations; readable only in the body of fold or repeat"}}
 ```
 
 - The part itself is printed as `get` prints it.<br>
   해당 부분은 `get`과 같은 형식으로 출력한다.
-- `uses` holds the definition of each part it refers to directly. Built-in names such as `acc`, `b0` and `slot` have no definition and are left out.<br>
-  `uses`에는 직접 참조하는 부분의 정의를 담는다. `acc`, `b0`, `slot` 같은 기본 제공 이름은 정의가 없으므로 넣지 않는다.
+- `uses` holds the definition of each part it refers to directly. Built-in names such as `acc`, `b0` and `slot` have no definition and are explained in `terms` instead. `crcOk` is the exception. The `checksum` graph decides its value, so `uses` lists `checksum`.<br>
+  `uses`에는 직접 참조하는 부분의 정의를 담는다. `acc`, `b0`, `slot` 같은 기본 제공 이름은 정의가 없으므로 `terms`에서 설명한다. `crcOk`만 예외다. `checksum` 그래프가 값을 정하므로 `uses`에 `checksum`을 넣는다.
 - `usedBy` holds only IDs, which keeps the output small when many parts refer to one. An assignment counts as a use, so `state.pending` lists `rules.request.set.state.pending`.<br>
   `usedBy`에는 ID만 담아, 참조하는 곳이 많아도 출력이 커지지 않게 한다. 값을 쓰는 곳도 포함하므로 `state.pending`을 조회하면 `rules.request.set.state.pending`이 나온다.
 - A `fold` or `repeat` uses the `result` node of its body block, so `main.result` lists `update.result`. A rule that updates a table and a `rows` report field both use that table.<br>
@@ -180,6 +190,190 @@ $ ./zera context crc16.zr step.feedback
 - For a rule, block, table or section, references inside it are left out. Only links across its boundary are listed.<br>
   규칙, 블록, 표, 섹션을 조회하면 내부에서 서로 참조하는 것은 빼고 바깥과 이어진 참조만 보여 준다.
 
+The fields below appear only when they have content.
+
+아래 필드는 담을 내용이 있을 때만 출력한다.
+
+| Field / 필드 | Content / 내용 |
+|---|---|
+| `before` | For a rule or a part of one: the rules that check the same event first, in order, each with its ID, `on`, `when` and, if present, `then`. `frame` overlaps `tx` and `rx`. A `continue` rule does not end the event but still runs first, so it is included<br>규칙이나 규칙의 일부를 조회할 때, 같은 이벤트를 먼저 검사하는 규칙들. 순서대로 ID, `on`, `when`과 `then`(있을 때만)을 담는다. `frame`은 `tx`, `rx`와 겹치는 것으로 본다. `continue` 규칙은 이벤트를 끝내지 않지만 먼저 실행되므로 포함한다 |
+| `after` | IDs of the rules that check the same event later<br>같은 이벤트를 나중에 검사하는 규칙의 ID |
+| `indirect` | Definitions reached by following the nodes in `uses` and the conditions in `before`, except those already in `uses`. Following stops at state, totals and tables<br>`uses`의 노드와 `before`의 조건을 따라가면 나오는 정의 중 `uses`에 없는 것. state, totals, 표에서 멈춘다 |
+| `setBy` | Added to each state value that the part or a followed node reads: IDs of the rule parts that change it, including the `then` of a `reset` rule. The queried rule itself is left out, and a value that is only written gets no `setBy`<br>조회한 부분이나 따라간 노드가 읽는 state 값에 붙인다. 규칙 안에서 그 값을 바꾸는 부분의 ID이며 `reset` 규칙의 `then`도 포함한다. 조회한 규칙 자신은 빼고, 쓰기만 하는 값에는 붙이지 않는다 |
+| `affects` | IDs in rules and report fields reached from `usedBy`, except those already in `usedBy`. Following goes through nodes, and through a total or table value to whatever reads it. The names passed on the way are not listed. Following stops at state, and at a rule's `when` or a table update's `key`, which are listed<br>`usedBy`에서 이어서 따라가면 닿는 규칙과 보고서 필드의 ID 중 `usedBy`에 없는 것. 노드를 지나고, total이나 표의 값을 바꾸는 식에 닿으면 그 값을 읽는 곳까지 따라간다. 지나온 노드, total, 표는 적지 않는다. state에서 멈추며, 규칙의 `when`이나 표를 갱신하는 `key`에 닿으면 그 ID를 적고 멈춘다 |
+| `terms` | One line for each built-in name, event kind and action in the output, and for operators whose name does not make the meaning clear. Obvious ones such as `add` are left out<br>출력에 나온 기본 제공 이름, 이벤트 종류, 동작과 이름만으로 뜻을 알기 어려운 연산자를 한 줄씩 설명한다. `add`처럼 분명한 것은 뺀다 |
+| `unread` | For a graph program: `.zr` files that could not be read or did not pass the check, and directories that could not be listed, with `.` for the directory of the queried file. References from them may be missing<br>그래프 프로그램을 조회할 때, 읽지 못했거나 검사를 통과하지 못한 `.zr` 파일과 목록을 읽지 못한 디렉터리. 조회한 파일의 디렉터리는 `.`으로 적는다. 여기에서 참조하는 부분은 결과에서 빠졌을 수 있다 |
+
+**Examples · 예시**
+
+These are the results for [analyzer.zr](../analyzer.zr), with line breaks added for reading. For `rules.request`, `before` shows that a request is counted only after five earlier rules let it through.
+
+[analyzer.zr](../analyzer.zr)을 조회한 결과이며, 읽기 쉽게 줄을 나눴다. `rules.request`의 `before`를 보면 앞의 규칙 다섯 개를 지나온 요청만 집계된다는 것을 알 수 있다.
+
+```json
+{
+  "id": "rules.request",
+  "value": {"on": "tx", "when": true, "set": {"requests": ["add", "requests", 1], "state.pending": 1, "state.sent": "time", "state.slot": "slot", "state.unit": "b0", "state.fn": "b1", "state.expected": ["mul", "count", 2]}},
+  "uses": [
+    {"id": "totals.requests"},
+    {"id": "state.pending"},
+    {"id": "state.sent"},
+    {"id": "state.slot"},
+    {"id": "state.unit"},
+    {"id": "state.fn"},
+    {"id": "state.expected"},
+    {"id": "nodes.count", "type": "u64", "instruction": ["add", ["mul", "b4", 256], "b5"]}
+  ],
+  "indirect": [
+    {"id": "checksum", "value": "crc16.zr"},
+    {"id": "nodes.supported", "type": "bool", "instruction": ["or", ["eq", "b1", 3], ["eq", "b1", 4]]},
+    {"id": "nodes.validRequest", "type": "bool", "instruction": ["and", ["eq", "length", 8], ["ge", "count", 1], ["ge", 125, "count"]]}
+  ],
+  "before": [
+    {"id": "rules.clear", "on": "tx", "when": true, "then": "continue"},
+    {"id": "rules.invalid", "on": "frame", "when": "invalid"},
+    {"id": "rules.crc", "on": "frame", "when": ["not", "crcOk"], "then": "diagnose"},
+    {"id": "rules.unsupported", "on": "tx", "when": ["not", "supported"]},
+    {"id": "rules.badRequest", "on": "tx", "when": ["not", "validRequest"]}
+  ],
+  "usedBy": [],
+  "terms": {
+    "tx": "request frame sent, even if invalid",
+    "time": "ms since boot; 0 if the line has no time",
+    "slot": "slot number; 0 if the line has none",
+    "bN": "frame byte N, b0 to b255; 0 past the last byte read",
+    "length": "frame length in bytes from len=, CRC included; 0 if the line has none",
+    "continue": "go on to later rules",
+    "frame": "tx or rx",
+    "invalid": "true in tx or rx if length is outside 4 to 256 or the frame bytes do not match it; false in other events",
+    "crcOk": "true in tx or rx if the checksum graph returns 0 for the whole frame; false if invalid and in other events",
+    "diagnose": "end the event and write line, channel, slot and direction to stderr as a CRC error"
+  }
+}
+```
+
+`nodes.count` reaches `rules.badRequest` through `nodes.validRequest`, so that rule appears in `affects`:
+
+`nodes.count`는 `nodes.validRequest`를 거쳐 `rules.badRequest`에 쓰이므로 이 규칙이 `affects`에 나온다.
+
+```json
+{
+  "id": "nodes.count",
+  "type": "u64",
+  "instruction": ["add", ["mul", "b4", 256], "b5"],
+  "uses": [],
+  "usedBy": ["nodes.validRequest", "rules.request.set.state.expected"],
+  "affects": ["rules.badRequest.when"],
+  "terms": {"bN": "frame byte N, b0 to b255; 0 past the last byte read"}
+}
+```
+
+A change can also reach the report through a total. For `nodes.elapsed`, `affects` lists `report.averageMs` and `report.maxMs`, because `rules.response` uses it to update `total` and `maximum`.
+
+수정의 영향은 total을 거쳐 보고서까지 갈 수 있다. `nodes.elapsed`는 `rules.response`에서 `total`과 `maximum`을 계산하는 데 쓰이므로 `affects`에 `report.averageMs`와 `report.maxMs`가 나온다.
+
+`nodes.validResponse` reads `state.expected`, so `setBy` lists what changes it:
+
+`nodes.validResponse`는 `state.expected`를 읽으므로 이 값을 바꾸는 곳이 `setBy`에 나온다.
+
+```json
+{
+  "id": "nodes.validResponse",
+  "type": "bool",
+  "instruction": ["and", ["eq", "b2", "state.expected"], ["eq", "length", ["add", "state.expected", 5]]],
+  "uses": [
+    {"id": "state.expected", "setBy": ["rules.gap.then", "rules.broken.then", "rules.request.set.state.expected"]}
+  ],
+  "usedBy": ["rules.badResponse.when"],
+  "terms": {
+    "bN": "frame byte N, b0 to b255; 0 past the last byte read",
+    "length": "frame length in bytes from len=, CRC included; 0 if the line has none"
+  }
+}
+```
+
+**Vocabulary · 용어**
+
+`terms` and `help` print the English text below without the backticks. The source of the text is [help.mts](../help.mts).
+
+`terms`와 `help`는 아래 영문 설명에서 backtick을 빼고 보여 준다. 설명의 원본은 [help.mts](../help.mts)에 있다.
+
+These tables cover stream programs only. Names in graph programs, such as `acc`, `byte` and `fold`, are described under [Graph execution](#graph-execution--첫-실행-모델). `help` covers both.
+
+아래 표는 스트림 프로그램의 용어만 다룬다. `acc`, `byte`, `fold` 같은 그래프 프로그램의 용어는 [Graph execution](#graph-execution--첫-실행-모델) 절에 있다. `help`는 둘 다 다룬다.
+
+| Event / 이벤트 | Meaning / 뜻 |
+|---|---|
+| `gap` | the log lost records; the line names no channel<br>로그 기록이 누락됨. 이 줄에는 채널이 없다 |
+| `poll` | POLL line for one slot; it has no time<br>슬롯 하나에 대한 POLL 줄. 시각이 없다 |
+| `broken` | line that starts with `watch ` but cannot be read as another event; values that could not be read are 0 or null. A `watch: dropped=` line without a valid number is ignored instead<br>`watch `로 시작하지만 다른 이벤트로 읽을 수 없는 줄. 읽지 못한 값은 0 또는 null이다. `watch: dropped=` 뒤의 숫자를 읽지 못한 줄은 `broken`이 아니라 무시한다 |
+| `silence` | RX line with `len=0` and `(무응답)`: the slot did not respond<br>`len=0`과 `(무응답)`이 찍힌 RX 줄. 해당 슬롯에서 응답이 없었다는 뜻이다 |
+| `tx` | request frame sent, even if `invalid`<br>보낸 요청 프레임. `invalid`인 프레임도 포함한다 |
+| `rx` | response frame received, even if `invalid`<br>받은 응답 프레임. `invalid`인 프레임도 포함한다 |
+| `frame` | `tx` or `rx`<br>`tx` 또는 `rx` |
+
+| Event value / 이벤트 값 | Meaning / 뜻 |
+|---|---|
+| `time` | ms since boot; 0 if the line has no time<br>부팅 후 경과 시간(ms). 줄에 시각이 없으면 0 |
+| `slot` | slot number; 0 if the line has none<br>슬롯 번호. 줄에 없으면 0 |
+| `length` | frame length in bytes from `len=`, CRC included; 0 if the line has none<br>`len=`에 적힌 프레임 길이(바이트). CRC를 포함하며 줄에 없으면 0 |
+| `lost` | number of records lost in a `gap`; 0 in other events<br>`gap`에서 누락된 기록 수. 다른 이벤트에서는 0 |
+| `invalid` | true in `tx` or `rx` if `length` is outside 4 to 256 or the frame bytes do not match it; false in other events<br>`tx`, `rx`에서 `length`가 4~256을 벗어나거나 프레임 바이트가 `length`와 맞지 않으면 참. 다른 이벤트에서는 거짓 |
+| `crcOk` | true in `tx` or `rx` if the `checksum` graph returns 0 for the whole frame; false if `invalid` and in other events<br>`tx`, `rx`에서 프레임 전체를 `checksum` 그래프로 계산한 값이 0이면 참. `invalid`이거나 다른 이벤트이면 거짓 |
+| `channel` | channel digits as text; null if the line has none; usable only as a table key<br>채널 번호를 적힌 그대로 담은 문자열. 줄에 없으면 null. 표의 키로만 쓸 수 있다 |
+| `bN` | frame byte N, `b0` to `b255`; 0 past the last byte read<br>프레임의 N번 바이트(`b0`~`b255`). 마지막으로 읽은 바이트 뒤는 0 |
+
+| Action / 동작 | Meaning / 뜻 |
+|---|---|
+| `stop` | end the event; the default without `then`<br>이벤트 처리를 끝낸다. `then`이 없을 때의 기본 동작이다 |
+| `continue` | go on to later rules<br>뒤 규칙도 계속 검사한다 |
+| `reset` | end the event and set the channel's state to 0, or every channel's if the line has no channel<br>이벤트 처리를 끝내고 해당 채널의 state를 0으로 만든다. 줄에 채널이 없으면 모든 채널의 state를 0으로 만든다 |
+| `diagnose` | end the event and write line, channel, slot and direction to stderr as a CRC error<br>이벤트 처리를 끝내고 CRC 오류로 줄 번호, 채널, 슬롯, 방향을 stderr에 쓴다 |
+
+| Operator / 연산자 | Meaning / 뜻 |
+|---|---|
+| `sub` | u64 subtraction; a result below 0 wraps to a large value<br>u64 뺄셈. 결과가 0보다 작아지면 큰 값이 된다 |
+| `band` | bitwise AND<br>비트 단위 AND |
+| `ratio` | in a report: the first value divided by the second, with decimals; null if the second is 0<br>보고서에서 첫 값을 둘째 값으로 나눈 값(소수 포함). 둘째 값이 0이면 null |
+| `when` | in a report: the second value; null if the first is 0<br>보고서에서 둘째 값. 첫 값이 0이면 null |
+| `rows` | in a report: an array with one object per table row<br>보고서에서 표의 행마다 객체 하나를 담은 배열 |
+
+**References between files · 파일 간 참조**
+
+- A part in another file is written as `file:ID`, such as `crc16.zr:main.result`.<br>
+  다른 파일의 부분은 `crc16.zr:main.result`처럼 `파일:ID`로 표시한다.
+- A part that reads `crcOk` uses `checksum`, and `checksum` uses `main.result` of its graph.<br>
+  `crcOk`를 읽는 부분은 `checksum`을 사용하는 것으로 보고, `checksum`은 그 그래프의 `main.result`를 사용하는 것으로 본다.
+- For the other direction, `context` looks in the same directory for `.zr` files whose `checksum` is this file. `unread` names any file it could not read or check.<br>
+  반대 방향은 같은 디렉터리의 `.zr` 파일 중 `checksum`이 이 파일인 것을 찾는다. 읽거나 검사하지 못한 파일이 있으면 `unread`에 그 이름을 적는다.
+- If the queried path is a symbolic link, `context` also looks in the directory of the real file. Names are relative to the directory of the queried path, and a file reached by two names is listed once.<br>
+  symbolic link로 조회하면 실제 파일이 있는 디렉터리도 찾는다. 이름은 조회한 경로의 디렉터리를 기준으로 한 상대 경로로 쓰고, 이름이 둘인 같은 파일은 한 번만 적는다.
+- If a directory cannot be listed, the query still works and `unread` names the directory.<br>
+  디렉터리 목록을 읽지 못해도 조회는 계속하고 `unread`에 그 디렉터리를 적는다.
+- To edit, name the file and use an ID inside it.<br>
+  수정할 때는 파일을 지정하고 그 파일 안의 ID를 쓴다.
+- `indirect` stops at the file boundary, which keeps the output small. `affects` continues into the other file, because it holds only IDs and a change must show its full effect. For `step.poly` in `crc16.zr` it lists `analyzer.zr:rules.crc.when`.<br>
+  `indirect`는 파일 경계에서 멈춰 출력이 커지지 않게 한다. `affects`는 다른 파일까지 따라간다. ID만 담고, 수정의 영향은 빠짐없이 보여야 하기 때문이다. `crc16.zr`의 `step.poly`를 조회하면 `analyzer.zr:rules.crc.when`이 나온다.
+- In a graph program, `indirect` also stops at a loop body, and `affects` includes `main.result`, the result of the program.<br>
+  그래프 프로그램에서 `indirect`는 반복 본문 블록 앞에서도 멈춘다. `affects`에는 프로그램의 결과인 `main.result`도 넣는다.
+
+**`zera help [name...]`**
+
+- Without a name it lists the commands and every name it can explain. With a name it prints each meaning, because a name such as `when` can have more than one.<br>
+  이름 없이 실행하면 명령 사용법과 설명할 수 있는 이름을 모두 출력한다. 이름을 주면 그 뜻을 출력한다. `when`처럼 뜻이 여러 개인 이름은 모두 보여 준다.
+- Several names can be given at once. The name of a kind, such as `"rule field"`, explains everything in it.<br>
+  이름을 여러 개 줄 수 있다. `"rule field"`처럼 묶음 이름을 주면 그 안의 설명을 모두 출력한다.
+- It covers how to write each part of a program (rules, tables, reports and nodes), how to write a list of changes, and the whole vocabulary of stream and graph programs.<br>
+  프로그램의 각 부분(규칙, 표, 보고서, 노드)과 변경 목록을 쓰는 형식, 스트림과 그래프 프로그램의 전체 용어를 다룬다.
+- `terms`, `help` and the compiler share the tables in `help.mts`. The compiler rejects a name that has no explanation there.<br>
+  `terms`, `help`, 컴파일러는 `help.mts`의 표를 함께 쓴다. 표에 설명이 없는 이름은 컴파일러가 받지 않는다.
+
+**Size and limits · 크기와 한계**
+
+`rules.request` prints 1.7 KB and `rules.response` 2.7 KB, compared with 471 B and 382 B when `context` had only `uses` and `usedBy`. The median over the 52 parts of `state`, `totals`, `nodes`, `rules` and `report` is 204 B. All of `analyzer.zr` is 3.2 KB, so for a small program the gain over reading the whole file is small. Stage 3 measures the effect on a larger one.
+
+`rules.request`는 1.7 KB, `rules.response`는 2.7 KB를 출력한다. `uses`와 `usedBy`만 있을 때는 각각 471 B, 382 B였다. `state`, `totals`, `nodes`, `rules`, `report`에 있는 52개 부분의 중앙값은 204 B다. `analyzer.zr` 전체가 3.2 KB이므로 작은 프로그램에서는 파일을 통째로 읽는 것과 차이가 작다. 큰 프로그램에서의 효과는 3단계에서 확인한다.
+
 **Rules for later work · 이후 작업에 적용할 규칙**
 
 - Every part a new feature adds has an ID that `get` and `edit` accept.<br>
@@ -188,13 +382,13 @@ $ ./zera context crc16.zr step.feedback
   새 기능이 추가하는 모든 참조는 `uses`와 `usedBy`에 나와야 하며 테스트로 확인한다.
 - When a change needs information that `context` does not show, improve the query before asking agents to read the whole file.<br>
   수정에 필요한 정보가 `context`에 나오지 않으면, 에이전트가 파일 전체를 읽게 하기 전에 조회 기능을 먼저 개선한다.
+- Every new built-in name has an explanation in `help.mts`. The compiler rejects a name without one.<br>
+  새 기본 제공 이름은 `help.mts`에 설명을 쓴다. 설명이 없는 이름은 컴파일러가 받지 않는다.
 
 **Not covered yet · 아직 정하지 않은 것**
 
-- Rule order. An earlier rule can stop an event before a later one runs, and `context` does not show this. Use `get file rules`.<br>
-  규칙 순서. 앞 규칙이 이벤트 처리를 끝내면 뒤 규칙은 실행되지 않지만 `context`에는 나오지 않는다. `get file rules`로 확인한다.
-- References across files, such as `crcOk` to the `checksum` graph.<br>
-  `crcOk`와 `checksum` 그래프처럼 파일 사이의 참조.
+- A description field that states the intent of each part. Names and `terms` were enough for the three stage 2 changes. Stage 3 will show whether that holds for a larger program.<br>
+  부분마다 의도를 적는 설명 필드. 2단계의 수정 3건에는 이름과 `terms`만으로 충분했다. 큰 프로그램에서도 그런지는 3단계에서 확인한다.
 
 ### Edit commands · 수정 명령
 
@@ -206,9 +400,10 @@ $ ./zera context crc16.zr step.feedback
 |---|---|
 | `get file` | List the IDs in each section<br>섹션별 ID 목록 출력 |
 | `get file id` | Print one part or a whole section<br>한 부분 또는 섹션 전체 출력 |
-| `context file id` | Print one part, the definitions it uses and the IDs that use it<br>한 부분과 그것이 참조하는 정의, 그것을 참조하는 ID 출력 |
+| `context file id` | Print one part with what it uses, what uses it, when it runs and what its names mean<br>한 부분과 그것이 참조하는 것, 그것을 참조하는 곳, 실행 순서, 이름의 뜻을 출력 |
 | `set file id value` | Replace one existing part<br>기존 부분 하나를 교체 |
 | `edit file changes` | Apply several changes together. `-` reads them from stdin<br>여러 변경을 함께 적용. `-`이면 stdin에서 읽음 |
+| `help [name...]` | List every name, or explain one or more names or kinds<br>이름 목록을 출력하거나 이름·묶음을 하나 이상 설명 |
 
 This `edit` adds the function code statistics from the previous section:
 
