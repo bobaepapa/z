@@ -380,11 +380,13 @@ These tables cover stream programs only. Names in graph programs, such as `acc`,
   새 기능이 추가하는 모든 참조는 `uses`와 `usedBy`에 나와야 하며 테스트로 확인한다.
 - When a change needs information that `context` does not show, improve the query before asking agents to read the whole file.<br>
   수정에 필요한 정보가 `context`에 나오지 않으면, 에이전트가 파일 전체를 읽게 하기 전에 조회 기능을 먼저 개선한다.
+- Every new built-in name has an explanation in `help.mts`. The compiler rejects a name without one.<br>
+  새 기본 제공 이름은 `help.mts`에 설명을 쓴다. 설명이 없는 이름은 컴파일러가 받지 않는다.
 
 **Not covered yet · 아직 정하지 않은 것**
 
-- A description field that states the intent of each part. Stage 2 will show whether names and `terms` are enough without it.<br>
-  부분마다 의도를 적는 설명 필드. 이름과 `terms`만으로 부족한지 2단계에서 보고 정한다.
+- A description field that states the intent of each part. Names and `terms` were enough for the three stage 2 changes. Stage 3 will show whether that holds for a larger program.<br>
+  부분마다 의도를 적는 설명 필드. 2단계의 수정 3건에는 이름과 `terms`만으로 충분했다. 큰 프로그램에서도 그런지는 3단계에서 확인한다.
 
 ### Edit commands · 수정 명령
 

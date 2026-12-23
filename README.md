@@ -121,8 +121,8 @@ Each stage has an exit condition. The next stage starts only when it is met.
 |---|---|---|
 | **0. Alpha** ✅ | Graph checks, interpreter, native build, log analyzer | Native and TypeScript analyzers agree on the test suite |
 | **1. Editable language** ✅ | Keyed tables, and adding, removing and editing every part of a program by ID | Per-device statistics can be added to `analyzer.zr` with the edit commands alone, with no compiler or runtime change |
-| **2. Complete context** ← next | A wider `context` and a `help` command ([design](docs/design.md#context--맥락-조회)) | An agent in a new session makes three changes chosen in advance correctly, using only `zera` commands and without reading `.zr` files, documentation or compiler and runtime source |
-| **3. Edit-cost experiment** | The same change requests given to agents in Zera and TypeScript, on a small program as a baseline and on a larger one split across files | Results are published, including failures, and we decide whether to continue, redesign or stop |
+| **2. Complete context** ✅ | A wider `context` and a `help` command ([design](docs/design.md#context--맥락-조회)) | An agent in a new session makes three changes chosen in advance correctly, using only `zera` commands and without reading `.zr` files, documentation or compiler and runtime source |
+| **3. Edit-cost experiment** ← next | The same change requests given to agents in Zera and TypeScript, on a small program as a baseline and on a larger one split across files | Results are published, including failures, and we decide whether to continue, redesign or stop |
 | **4. Systems programming** | Replay of sanitized field logs, Linux benchmarks, long-running input | Results match independently labeled logs and memory stays bounded |
 | **5. Backend development** | A live monitoring service using the same rules | Live and replayed results match, including after reconnects and overload |
 | **6. Self-hosting** | The Zera compiler written in Zera | The compiler builds itself and passes the same tests |
@@ -133,8 +133,8 @@ Each stage has an exit condition. The next stage starts only when it is met.
 
 1. **Add keyed tables.** ✅ Let a program store and report values by a key such as channel and device address.
 2. **Complete the edit commands.** ✅ Support adding, removing and editing every part of a program by ID, including rules, state, totals, tables and reports.
-3. **Complete `context`.** Show rule order, indirect references, references between files and the meaning of built-in names. Add `zera help` for the vocabulary and the format of each part.
-4. **Check it in a new session.** Choose the three changes before the work starts, and keep them different from the stage 3 tasks.
+3. **Complete `context`.** ✅ Show rule order, indirect references, references between files and the meaning of built-in names. Add `zera help` for the vocabulary and the format of each part.
+4. **Check it in a new session.** ✅ Three changes chosen before the work started were all made correctly, but each session read every rule and more text than the program holds. They also read the sample log outside `zera`, which the test rule did not allow. The [results](docs/progress.md#stage-2-results--2단계-결과) give the details.
 5. **Split a program into files.** Design this first in stage 3, because only the `checksum` graph can be a separate file today. A single small file can simply be read whole, so it does not show the cost of parsing several files.
 6. **Write the experiment down first.** Fix the change requests, hidden tests, token accounting and decision thresholds before any run. Count the tokens and lookups spent on gathering context separately from the edit. Include changes that stage 1 was not designed around.
 7. **Run it fairly.** Use the same model, tools, time limit and starting commit. Use a fresh session for each run, alternate the order and repeat.
